@@ -1,0 +1,23 @@
+# Example Lovelace dashboard for the home alarm.
+#
+# Prerequisite: register the card resources first (see docs/dashboard.md):
+#   - /local/homealarm-card.js (+ /local/helpers.js)
+#   - /local/config-editor.js (+ /local/config-helpers.js)
+#
+# Replace http://homeassistant:8300 with the daemon's reachable URL
+# (Tailscale IP or domain when accessing from a phone off-LAN), and set
+# `token` to your HOMEALARM_API_TOKEN value.
+
+title: Home Alarm
+views:
+  - title: Presence
+    path: home-alarm
+    cards:
+      - type: homealarm-card
+        api_base: http://homeassistant:8300
+        refresh: 10
+        show_filters: true
+        token: homealarm
+      - type: homealarm-config
+        api_base: http://homeassistant:8300
+        token: homealarm
