@@ -114,6 +114,8 @@ export function configToForm(config) {
     ignoreRooms: Array.isArray(raw.ignore_rooms)
       ? raw.ignore_rooms.slice()
       : [],
+    // discovery data (entity -> area id); never posted back
+    sensorRoom: { ...(raw.sensor_room || {}) },
   };
 }
 
@@ -193,19 +195,16 @@ export function validateForm(form) {
           + "room" });
     }
     seenEntities.add(sensor.entity);
-    // A sensor's room comes from discovery: it is either a discovered room
-    // or an ignored area; a sensor with no room (unassigned in HA) is valid.
-    if (sensor.room && !roomIds.has(sensor.room)
-        && !ignoredRooms.has(sensor.room)) {
-      errors.push({ field: `sensors[${i}]`,
-        message: `sensor ${sensor.entity} references unknown room `
-          + `${sensor.room}` });
-    }
+    // A sensor's room comes from discovery and the editor renders any room
+    // value (raw id label, "Sensors without a room" group), and the daemon
+    // accepts any room string, so validation never blocks a sensor room.
   });
 
   const levels = form.levels || [];
   (form.rules || []).forEach((rule, i) => {
-    if (!roomIds.has(rule.room)) {
+    // A rule may live in an ignored area: the area is still a valid room
+    // id, it is just not in the discovered rooms list.
+    if (!roomIds.has(rule.room) && !ignoredRooms.has(rule.room)) {
       errors.push({ field: `rules[${i}]`,
         message: `rule references unknown room ${rule.room}` });
     }

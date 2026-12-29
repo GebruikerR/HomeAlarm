@@ -134,6 +134,7 @@ test("test_form_roundtrip", () => {
   });
   assert.deepEqual(form.recipients, [{ name: "Alice", via: "telegram" }]);
   assert.deepEqual(form.ignoreRooms, []);
+  assert.deepEqual(form.sensorRoom, {});
   // rooms are discovered and never posted back; ignore_rooms round-trips.
   const { rooms: _rooms, ...expected } = CONFIG;
   assert.deepEqual(formToConfig(form), { ...expected, ignore_rooms: [] });
@@ -172,12 +173,13 @@ test("test_validate_form", async (t) => {
     assert.match(errors[0].message, /already assigned/);
   });
 
-  await t.test("sensor in unknown room is rejected", () => {
+  await t.test("sensor in unknown room is tolerated like the render", () => {
+    // The editor renders any sensor room (raw id label, "Sensors without a
+    // room" group) and the daemon accepts any room string, so validation
+    // must not block it.
     const form = validForm();
     form.sensors[0].room = "garage";
-    const errors = validateForm(form);
-    assert.equal(errors.length, 1);
-    assert.match(errors[0].message, /unknown room/);
+    assert.deepEqual(validateForm(form), []);
   });
 
   await t.test("rule severity not in levels is rejected", () => {
@@ -486,8 +488,52 @@ test("test_validate_form_tolerates_roomless_and_ignored_sensors", () => {
     ignore_rooms: ["garage"],
   });
   assert.deepEqual(validateForm(form), []);
+  // A stale room id is tolerated too: the editor renders it (raw id label)
+  // and the daemon accepts any room string, exactly like the render does.
   form.sensors[0].room = "attic";
-  const errors = validateForm(form);
-  assert.equal(errors.length, 1);
-  assert.match(errors[0].message, /unknown room/);
+  assert.deepEqual(validateForm(form), []);
+});
+
+// --- Task 5 review fixes ---
+
+test("test_rule_on_ignored_area_validates", () => {
+  const form = discoveredForm({
+    rooms: { bedroom: { name: "Bedroom" } },
+    rules: [{ room: "garage", condition: "dwell_gt", time: null,
+      minutes: 30, level: "urgent", persistent: false, enabled: true }],
+    ignore_rooms: ["garage"],
+  });
+  assert.deepEqual(validateForm(form), []);
+});
+
+test("test_sensor_room_payload_resolves_room_and_label", () => {
+  const form = configToForm({
+    rooms: { garage: { name: "Garage" } },
+    sensors: [{ entity: "binary_sensor.fp2_garage", zones: [],
+      count_people: false }],
+    levels: ["urgent"],
+    rules: [],
+    multi_person: { confirm: "5m", back_to_single: "10m" },
+    notify: { recipients: [] },
+    notifiers: [],
+    ignore_rooms: [],
+    sensor_room: { "binary_sensor.fp2_garage": "garage" },
+  });
+  assert.deepEqual(form.sensorRoom,
+    { "binary_sensor.fp2_garage": "garage" });
+  const el = makeEditor(form);
+  const section = el._renderRooms();
+  const tile = descendants(section)
+    .find((e) => e.className === "room-tile"
+      && e.dataset.room === "garage");
+  assert.ok(tile, "resolved sensor renders inside its room tile");
+  const sensorRows = descendants(tile)
+    .filter((e) => e.className === "sensor-row");
+  assert.equal(sensorRows.length, 1);
+  const row = el._renderSensorRow(form.sensors[0]);
+  const roomLabel = descendants(row)
+    .find((e) => e.className === "room");
+  assert.equal(roomLabel.textContent, "Garage");
+  // sensor_room is discovery data: never posted back
+  assert.ok(!("sensor_room" in formToConfig(form)));
 });

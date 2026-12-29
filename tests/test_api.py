@@ -228,6 +228,8 @@ def test_get_config_shape(env):
     }
     assert config["notify"] == {"recipients": [{"name": "Alice",
                                                  "via": "telegram"}]}
+    # discovery data rides along; empty until a refresh populates it
+    assert config["sensor_room"] == {}
 
 
 def test_post_config_stale_version_rejected(env):
@@ -329,6 +331,16 @@ def test_get_config_includes_discovered_rooms(env):
 
     assert status == 200
     assert body["config"]["rooms"] == {"bedroom": {"name": "Bedroom"}}
+
+
+def test_get_config_includes_sensor_room_map(env):
+    env.server.sensor_room = {"binary_sensor.fp2_bedroom": "bedroom"}
+    status, body = _request(env.base, "/config")
+
+    assert status == 200
+    assert body["config"]["sensor_room"] == {
+        "binary_sensor.fp2_bedroom": "bedroom",
+    }
 
 
 def test_get_sensors_without_ha_lists_configured(env):

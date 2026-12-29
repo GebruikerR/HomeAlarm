@@ -49,6 +49,9 @@ class ApiServer(ThreadingHTTPServer):
         # discovered rooms (id -> Room); the daemon overwrites this on each
         # successful discovery refresh
         self.rooms: dict[str, Room] = {}
+        # discovered sensor -> room area id map; the daemon overwrites this
+        # on each successful discovery refresh
+        self.sensor_room: dict[str, str] = {}
         # pushed by the daemon loop each iteration from the detector
         self.multi_person = False
         self.paused = False
@@ -118,6 +121,7 @@ class ApiServer(ThreadingHTTPServer):
                     room_id: {"name": room.name}
                     for room_id, room in self.rooms.items()
                 },
+                "sensor_room": dict(self.sensor_room),
             },
         }
 

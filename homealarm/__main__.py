@@ -217,6 +217,7 @@ class AlarmDaemon:
         self.tracker.rebind(sensor_room)
         if self.api is not None:
             self.api.rooms = rooms
+            self.api.sensor_room = sensor_room
 
     def _record_room_changes(self, snapshot, ts: str) -> None:
         previous, current = self._last_room, snapshot.current_room

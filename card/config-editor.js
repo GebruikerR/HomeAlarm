@@ -233,7 +233,15 @@ class HomealarmConfig extends HTMLElement {
   }
 
   _roomSensors(room) {
-    return this._form.sensors.filter((s) => s.room === room);
+    return this._form.sensors.filter((s) => this._sensorRoomId(s) === room);
+  }
+
+  // The room a sensor belongs to, resolved from discovery first: the
+  // payload's sensor_room map (entity -> area id), then the sensor's own
+  // room field, then null when HA has no area for it.
+  _sensorRoomId(sensor) {
+    const resolved = (this._form.sensorRoom || {})[sensor.entity];
+    return resolved || sensor.room || null;
   }
 
   _roomRules(room) {
@@ -314,8 +322,10 @@ class HomealarmConfig extends HTMLElement {
     }
 
     const ignoredSet = new Set(this._form.ignoreRooms || []);
-    const roomless = this._form.sensors.filter((sensor) => !sensor.room
-      || (!roomIds.has(sensor.room) && !ignoredSet.has(sensor.room)));
+    const roomless = this._form.sensors.filter((sensor) => {
+      const roomId = this._sensorRoomId(sensor);
+      return !roomId || (!roomIds.has(roomId) && !ignoredSet.has(roomId));
+    });
     if (roomless.length) {
       const block = this._el("div");
       block.appendChild(this._el("div", "group-title", "Sensors without a room"));
@@ -406,13 +416,15 @@ class HomealarmConfig extends HTMLElement {
     return label;
   }
 
-  // The room a sensor belongs to, read-only: the discovered room's name,
-  // the raw area id when the area is ignored (no name in the payload), or
-  // "unassigned" when HA has no area for the sensor.
+  // The room a sensor belongs to, read-only: the resolved area's name (the
+  // payload's sensor_room map first, then the sensor's own room field), the
+  // raw area id when the area is not in the discovered rooms list (no name
+  // in the payload), or "unassigned" when HA has no area for the sensor.
   _roomLabel(sensor) {
-    if (!sensor.room) return "unassigned";
-    const room = this._form.rooms.find((r) => r.id === sensor.room);
-    return room ? room.name : sensor.room;
+    const roomId = this._sensorRoomId(sensor);
+    if (!roomId) return "unassigned";
+    const room = this._form.rooms.find((r) => r.id === roomId);
+    return room ? room.name : roomId;
   }
 
   _renderSensorRow(sensor) {

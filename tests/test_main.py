@@ -293,6 +293,7 @@ def test_startup_discovery_populates_rooms_sensor_room_and_tracker(tmp_path):
     }
     assert daemon.sensor_room == {BEDROOM: "bedroom"}
     assert server.rooms == daemon.rooms
+    assert server.sensor_room == daemon.sensor_room
 
     # the tracker occupies the discovered room, not the config's room
     ha.set_state(BEDROOM, "on")
@@ -308,6 +309,7 @@ def test_discovery_that_raises_leaves_rooms_empty_and_polling_continues(tmp_path
     assert daemon.rooms == {}
     assert daemon.sensor_room == {}
     assert server.rooms == {}
+    assert server.sensor_room == {}
 
     # the daemon does not crash and keeps polling; the tracker falls back
     # to the legacy per-sensor rooms until a discovery succeeds
@@ -337,6 +339,7 @@ def test_failed_refresh_keeps_last_known_rooms(tmp_path):
     assert daemon.rooms == first
     assert daemon.sensor_room == {}
     assert server.rooms == first
+    assert server.sensor_room == {}
 
 
 def test_config_reload_re_resolves_against_new_ignore_rooms(tmp_path):
