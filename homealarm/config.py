@@ -7,11 +7,14 @@ that friendly form onto the internal dataclasses and validates it.
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
 import yaml
+
+log = logging.getLogger(__name__)
 
 _WHEN_AFTER = re.compile(r"^after (\d{2}:\d{2})$")
 _WHEN_LONGER = re.compile(r"^longer than (\d+)m$")
@@ -28,7 +31,7 @@ class Room:
 @dataclass
 class Sensor:
     entity_id: str
-    room: str
+    room: str | None = None
     zones: list[str] = field(default_factory=list)
     multi_person: bool = False
 
@@ -54,13 +57,18 @@ class MultiPersonConfig:
 
 @dataclass
 class Config:
-    rooms: dict[str, Room]
-    sensors: list[Sensor]
-    rules: list[Rule]
-    levels: list[str]
-    multiperson: MultiPersonConfig
-    notifiers: list[dict]
-    recipients: list[dict]
+    rooms: dict[str, Room] = field(default_factory=dict)
+    sensors: list[Sensor] = field(default_factory=list)
+    rules: list[Rule] = field(default_factory=list)
+    levels: list[str] = field(default_factory=list)
+    multiperson: MultiPersonConfig = field(
+        default_factory=lambda: MultiPersonConfig(
+            confirm_minutes=5, single_confirm_minutes=10
+        )
+    )
+    notifiers: list[dict] = field(default_factory=list)
+    recipients: list[dict] = field(default_factory=list)
+    ignore_rooms: list[str] = field(default_factory=list)
 
 
 def _parse_when(when: str) -> tuple[str, str | None, int | None]:
@@ -87,7 +95,12 @@ def load_config(path: str | Path) -> Config:
 
 
 def config_from_dict(raw: dict) -> Config:
-    """Build and validate a Config from the friendly dict form."""
+    """Build and validate a Config from the friendly dict form.
+
+    Accepts the new shape (sensors without `room`, top-level `ignore_rooms`)
+    and the legacy shape (a `rooms:` block / per-sensor `room:`), warning
+    once when legacy keys are present. Legacy fields are removed in Task 6.
+    """
     rooms = {
         room_id: Room(id=room_id, name=spec["name"])
         for room_id, spec in (raw.get("rooms") or {}).items()
@@ -95,18 +108,25 @@ def config_from_dict(raw: dict) -> Config:
 
     sensors = []
     for entry in raw.get("sensors") or []:
-        if entry["room"] not in rooms:
+        room = entry.get("room")
+        if room is not None and room not in rooms:
             raise ValueError(
                 f"sensor {entry['entity']!r} references unknown room "
-                f"{entry['room']!r}"
+                f"{room!r}"
             )
         sensors.append(
             Sensor(
                 entity_id=entry["entity"],
-                room=entry["room"],
+                room=room,
                 zones=list(entry.get("zones") or []),
                 multi_person=bool(entry.get("count_people", False)),
             )
+        )
+
+    if raw.get("rooms") or any("room" in e for e in raw.get("sensors") or []):
+        log.warning(
+            "legacy config keys 'rooms'/'room' seen; rooms are discovered "
+            "from Home Assistant and these keys are deprecated"
         )
 
     levels = list(raw.get("levels") or [])
@@ -152,20 +172,27 @@ def config_from_dict(raw: dict) -> Config:
         multiperson=multiperson,
         notifiers=list(raw.get("notifiers") or []),
         recipients=list(notify.get("recipients") or []),
+        ignore_rooms=list(raw.get("ignore_rooms") or []),
     )
 
 
 def dump_config(config: Config) -> dict:
     """Serialize a Config back to the friendly dict form (YAML-ready)."""
     return {
-        "rooms": {
-            room_id: {"name": room.name}
-            for room_id, room in config.rooms.items()
-        },
+        **(
+            {
+                "rooms": {
+                    room_id: {"name": room.name}
+                    for room_id, room in config.rooms.items()
+                }
+            }
+            if config.rooms
+            else {}
+        ),
         "sensors": [
             {
                 "entity": sensor.entity_id,
-                "room": sensor.room,
+                **({"room": sensor.room} if sensor.room is not None else {}),
                 "zones": list(sensor.zones),
                 "count_people": sensor.multi_person,
             }
@@ -200,6 +227,7 @@ def dump_config(config: Config) -> dict:
         },
         "notify": {"recipients": [dict(r) for r in config.recipients]},
         "notifiers": [dict(n) for n in config.notifiers],
+        "ignore_rooms": list(config.ignore_rooms),
     }
 
 

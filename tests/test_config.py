@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 
-from homealarm.config import load_config
+from homealarm.config import config_from_dict, dump_config, load_config
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "config.example.yaml"
 
@@ -10,16 +10,15 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "config.example.yaml"
 def test_load_valid_config():
     cfg = load_config(EXAMPLE)
 
-    # rooms
-    assert len(cfg.rooms) == 6
-    assert cfg.rooms["bedroom"].name == "Bedroom"
-    assert cfg.rooms["hall"].name == "Hall & front door"
+    # rooms come from Home Assistant now; the example declares none
+    assert cfg.rooms == {}
+    assert cfg.ignore_rooms == []
 
     # sensors: friendly keys mapped to dataclass fields
     assert len(cfg.sensors) == 3
     fp2_bedroom = cfg.sensors[0]
     assert fp2_bedroom.entity_id == "binary_sensor.fp2_bedroom"
-    assert fp2_bedroom.room == "bedroom"
+    assert fp2_bedroom.room is None
     assert fp2_bedroom.zones == ["bed", "walkpast"]
     assert fp2_bedroom.multi_person is True
     assert cfg.sensors[1].zones == []
@@ -58,6 +57,60 @@ def test_load_valid_config():
         ("Alice", "telegram"),
         ("Bob", "telegram"),
     ]
+
+
+def test_new_shape_round_trip():
+    raw = {
+        "sensors": [
+            {"entity": "binary_sensor.fp2_bedroom",
+             "zones": ["bed"], "count_people": True},
+            {"entity": "binary_sensor.fp300_living"},
+        ],
+        "levels": ["normal", "urgent"],
+        "rules": [{"room": "bedroom", "when": "after 09:30",
+                   "level": "urgent"}],
+        "ignore_rooms": ["garage"],
+    }
+    cfg = config_from_dict(raw)
+    assert cfg.ignore_rooms == ["garage"]
+    assert cfg.rooms == {}
+    assert cfg.sensors[0].room is None
+    assert cfg.sensors[0].zones == ["bed"]
+    assert cfg.sensors[1].room is None
+
+    dumped = dump_config(cfg)
+    assert dumped["ignore_rooms"] == ["garage"]
+    assert "rooms" not in dumped
+    assert "room" not in dumped["sensors"][0]
+
+    again = config_from_dict(dumped)
+    assert again.ignore_rooms == ["garage"]
+    assert again.sensors[0].room is None
+    assert again.sensors[0].zones == ["bed"]
+
+
+def test_legacy_rooms_block_ignored_with_warning(caplog):
+    cfg = config_from_dict({"rooms": {"bedroom": {"name": "Bedroom"}},
+                            "sensors": [{"entity": "binary_sensor.a",
+                                         "room": "bedroom"}]})
+    assert cfg.sensors[0].entity_id == "binary_sensor.a"
+    assert cfg.ignore_rooms == []
+    assert "rooms" in caplog.text
+
+
+def test_legacy_dump_keeps_rooms_and_room():
+    cfg = config_from_dict({"rooms": {"bedroom": {"name": "Bedroom"}},
+                            "sensors": [{"entity": "binary_sensor.a",
+                                         "room": "bedroom"}]})
+    dumped = dump_config(cfg)
+    assert dumped["rooms"] == {"bedroom": {"name": "Bedroom"}}
+    assert dumped["sensors"][0]["room"] == "bedroom"
+    assert dumped["ignore_rooms"] == []
+
+
+def test_ignore_rooms_defaults_empty():
+    cfg = config_from_dict({})
+    assert cfg.ignore_rooms == []
 
 
 def test_invalid_sensor_room_rejected(tmp_path):

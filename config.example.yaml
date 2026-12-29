@@ -1,22 +1,13 @@
-rooms:
-  bedroom:  { name: Bedroom }
-  bathroom: { name: Bathroom }
-  hall:     { name: Hall & front door }
-  living:   { name: Living room }
-  kitchen:  { name: Kitchen }
-  garage:   { name: Garage }
-
 sensors:
   - entity: binary_sensor.fp2_bedroom     # HA entity id
-    room: bedroom
     zones: [bed, walkpast]                # optional, FP300
     count_people: true                    # use target count for multi-person
   - entity: binary_sensor.fp2_bathroom
-    room: bathroom
   - entity: binary_sensor.fp300_living
-    room: living
     zones: [sofa, table]
     count_people: true
+
+ignore_rooms: []                          # HA areas excluded from rooms
 
 levels: [normal, urgent, attention]       # attention optional
 
