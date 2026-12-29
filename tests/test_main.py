@@ -4,11 +4,15 @@ pause semantics, and the API server responding on /state."""
 
 import json
 import urllib.request
-from datetime import datetime
+from dataclasses import replace
+from datetime import datetime, timedelta
 
-from homealarm.__main__ import AlarmDaemon, _dispatch
+from homealarm.__main__ import DISCOVERY_INTERVAL, AlarmDaemon, _dispatch
 from homealarm.api import serve
-from homealarm.config import load_config
+from homealarm.config import (
+    Config, MultiPersonConfig, Room, Sensor, load_config,
+)
+from homealarm.discovery import Area, Discovery
 from homealarm.ha import FakeHA
 from homealarm.notify import RecordingNotifier
 from homealarm.store import Store
@@ -61,7 +65,12 @@ class FailingNotifier:
         raise RuntimeError("sender down")
 
 
-def _make_env(tmp_path, config_yaml=CONFIG_YAML):
+def _no_discovery(base, token):
+    """Default fake discover_fn for legacy tests: HA is unreachable."""
+    raise OSError("discovery unavailable in tests")
+
+
+def _make_env(tmp_path, config_yaml=CONFIG_YAML, discover_fn=_no_discovery):
     config_path = tmp_path / "config.yaml"
     config_path.write_text(config_yaml, encoding="utf-8")
     config = load_config(config_path)
@@ -70,9 +79,42 @@ def _make_env(tmp_path, config_yaml=CONFIG_YAML):
     notifier = RecordingNotifier()
     server = serve("127.0.0.1", 0, "tok", store, config, None,
                    config_path=config_path)
-    daemon = AlarmDaemon(config, ha, store, [notifier], api=server)
+    daemon = AlarmDaemon(config, ha, store, [notifier], api=server,
+                         discover_fn=discover_fn)
     server.tracker = daemon.tracker
     return daemon, ha, store, notifier, server
+
+
+def _make_config(**overrides) -> Config:
+    """New-shape config (no declared rooms) for discovery tests."""
+    return Config(
+        rooms={"bedroom": Room(id="bedroom", name="Bedroom"),
+               "bathroom": Room(id="bathroom", name="Bathroom")},
+        sensors=[
+            Sensor(entity_id=BEDROOM, room="bedroom", multi_person=True),
+            Sensor(entity_id=BATHROOM, room="bathroom"),
+        ],
+        levels=["normal", "urgent"],
+        multiperson=MultiPersonConfig(
+            confirm_minutes=5, single_confirm_minutes=10
+        ),
+        **overrides,
+    )
+
+
+def _make_daemon(tmp_path, discover_fn, config=None):
+    config = config if config is not None else _make_config()
+    store = Store(tmp_path / "homealarm.db")
+    ha = FakeHA()
+    server = serve("127.0.0.1", 0, "tok", store, config, None,
+                   config_path=tmp_path / "config.yaml")
+    daemon = AlarmDaemon(
+        config, ha, store, [],
+        now=lambda: datetime(2026, 12, 29, 9, 0),
+        api=server, discover_fn=discover_fn,
+    )
+    server.tracker = daemon.tracker
+    return daemon, ha, store, server
 
 
 def _get_state(server):
@@ -233,3 +275,111 @@ def test_dispatch_log_and_continue():
     _dispatch([failing, working], "text")
     assert failing.failed == 1
     assert working.sent == ["text"]
+
+
+def test_startup_discovery_populates_rooms_sensor_room_and_tracker(tmp_path):
+    discovery = Discovery(
+        rooms={"bedroom": Area("bedroom", "Bedroom"),
+               "kitchen": Area("kitchen", "Kitchen")},
+        sensor_area={BEDROOM: "bedroom"},
+    )
+    daemon, ha, store, server = _make_daemon(
+        tmp_path, lambda base, token: discovery
+    )
+
+    assert daemon.rooms == {
+        "bedroom": Room(id="bedroom", name="Bedroom"),
+        "kitchen": Room(id="kitchen", name="Kitchen"),
+    }
+    assert daemon.sensor_room == {BEDROOM: "bedroom"}
+    assert server.rooms == daemon.rooms
+
+    # the tracker occupies the discovered room, not the config's room
+    ha.set_state(BEDROOM, "on")
+    daemon.poll(datetime(2026, 12, 29, 9, 0))
+    snapshot = daemon.tracker.last_snapshot
+    assert snapshot.occupied_rooms == {"bedroom"}
+    assert snapshot.current_room == "bedroom"
+
+
+def test_discovery_that_raises_leaves_rooms_empty_and_polling_continues(tmp_path):
+    daemon, ha, store, server = _make_daemon(tmp_path, _no_discovery)
+
+    assert daemon.rooms == {}
+    assert daemon.sensor_room == {}
+    assert server.rooms == {}
+
+    # the daemon does not crash and keeps polling; the tracker falls back
+    # to the legacy per-sensor rooms until a discovery succeeds
+    ha.set_state(BEDROOM, "on")
+    daemon.poll(datetime(2026, 12, 29, 9, 0))
+    assert daemon.tracker.last_snapshot.occupied_rooms == {"bedroom"}
+
+
+def test_failed_refresh_keeps_last_known_rooms(tmp_path):
+    calls = {"n": 0}
+
+    def flaky(base, token):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            return Discovery(
+                rooms={"bedroom": Area("bedroom", "Bedroom")},
+                sensor_area={},
+            )
+        raise OSError("ha down")
+
+    daemon, ha, store, server = _make_daemon(tmp_path, flaky)
+    daemon.poll(datetime(2026, 12, 29, 9, 0))
+    first = dict(daemon.rooms)
+    assert first == {"bedroom": Room(id="bedroom", name="Bedroom")}
+
+    daemon._refresh_discovery()
+    assert daemon.rooms == first
+    assert daemon.sensor_room == {}
+    assert server.rooms == first
+
+
+def test_config_reload_re_resolves_against_new_ignore_rooms(tmp_path):
+    discovery = Discovery(
+        rooms={"bedroom": Area("bedroom", "Bedroom"),
+               "kitchen": Area("kitchen", "Kitchen")},
+        sensor_area={BEDROOM: "bedroom", BATHROOM: "kitchen"},
+    )
+    daemon, ha, store, server = _make_daemon(
+        tmp_path, lambda base, token: discovery
+    )
+    assert set(daemon.rooms) == {"bedroom", "kitchen"}
+
+    server.config = replace(daemon.config, ignore_rooms=["bedroom"])
+    daemon.poll(datetime(2026, 12, 29, 9, 0))
+
+    assert set(daemon.rooms) == {"kitchen"}
+    assert daemon.sensor_room == {BATHROOM: "kitchen"}
+
+
+def test_discovery_refreshes_every_discovery_interval(tmp_path):
+    calls = []
+
+    def counting(base, token):
+        calls.append(True)
+        return Discovery(
+            rooms={"bedroom": Area("bedroom", "Bedroom")}, sensor_area={}
+        )
+
+    t0 = datetime(2026, 12, 29, 9, 0)
+    clock = {"now": t0}
+    store = Store(tmp_path / "homealarm.db")
+    ha = FakeHA()
+    daemon = AlarmDaemon(
+        _make_config(), ha, store, [],
+        now=lambda: clock["now"], discover_fn=counting,
+    )
+    assert len(calls) == 1  # startup discovery
+
+    clock["now"] = t0 + timedelta(seconds=DISCOVERY_INTERVAL - 1)
+    daemon.poll(clock["now"])
+    assert len(calls) == 1  # not yet due
+
+    clock["now"] = t0 + timedelta(seconds=DISCOVERY_INTERVAL)
+    daemon.poll(clock["now"])
+    assert len(calls) == 2  # refreshed at the interval

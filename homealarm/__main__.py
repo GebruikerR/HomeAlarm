@@ -19,6 +19,11 @@ the loop adopts the server's config each poll and rebuilds tracker, detector,
 rule engine, and notifiers, so new rooms/rules/sensors take effect without a
 restart.
 
+Discovery: rooms come from HA's area/entity registries (`discover`), read at
+startup, every DISCOVERY_INTERVAL seconds, and on config reload; the last
+good `Discovery` is cached and a failed refresh keeps the last known rooms
+so the dashboard does not blank out.
+
 Runtime configuration: HA credentials come from HA_BASE_URL and HA_TOKEN
 environment variables (see .env for live runs); the API bearer token from
 HOMEALARM_API_TOKEN (default "homealarm"); the poll interval from
@@ -35,11 +40,12 @@ import logging
 import os
 import time
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from homealarm.api import ApiServer, serve
-from homealarm.config import Config, load_config
+from homealarm.config import Config, Room, load_config
+from homealarm.discovery import Discovery, discover, resolve_rooms
 from homealarm.ha import HAClient
 from homealarm.multiperson import MultiPersonDetector
 from homealarm.notify import Notifier, build_notifiers
@@ -52,6 +58,8 @@ log = logging.getLogger("homealarm")
 DEFAULT_CONFIG_PATH = Path("/config/homealarm.yaml")
 DEFAULT_API_TOKEN = "homealarm"
 DEFAULT_POLL_INTERVAL = 15.0
+# seconds between HA registry discovery refreshes
+DISCOVERY_INTERVAL = 300
 
 # the multi-person alarm is not a room rule; it gets its own open-alarms key
 MULTI_ROOM = "multi_person"
@@ -107,6 +115,7 @@ class AlarmDaemon:
         notifiers: list[Notifier],
         now=datetime.now,
         api: ApiServer | None = None,
+        discover_fn=discover,
     ):
         self.config = config
         self.ha = ha
@@ -114,18 +123,32 @@ class AlarmDaemon:
         self.notifiers = notifiers
         self._now = now
         self.api = api
+        self._discover_fn = discover_fn
         self.tracker = PresenceTracker(config)
         self.detector = MultiPersonDetector(config)
         self.engine = RuleEngine(config)
         # open-alarms bookkeeping: trip key -> alarm row
         self.open_alarms: dict[tuple, _OpenAlarm] = {}
         self._last_room: str | None = None
+        # discovery state: last good discovery and the resolved rooms
+        self._discovery: Discovery | None = None
+        self.rooms: dict[str, Room] = {}
+        self.sensor_room: dict[str, str] = {}
+        self._next_discovery = (
+            self._now() + timedelta(seconds=DISCOVERY_INTERVAL)
+        )
+        if self.api is not None:
+            self.api.rooms = self.rooms
+        self._refresh_discovery()
 
     def poll(self, now: datetime | None = None) -> None:
         """Run one poll cycle; `now` overrides the clock (tests)."""
         now = now if now is not None else self._now()
         ts = now.isoformat()
         self._maybe_reload_config()
+        if now >= self._next_discovery:
+            self._refresh_discovery()
+            self._next_discovery = now + timedelta(seconds=DISCOVERY_INTERVAL)
         states = self.ha.get_states(
             [sensor.entity_id for sensor in self.config.sensors]
         )
@@ -174,6 +197,26 @@ class AlarmDaemon:
                         exc_info=True)
         if self.api is not None:
             self.api.tracker = self.tracker
+        self._refresh_discovery()
+
+    def _refresh_discovery(self) -> None:
+        """Re-read HA's registries; on failure keep the last known rooms."""
+        try:
+            discovery = self._discover_fn(
+                getattr(self.ha, "_base_url", ""),
+                getattr(self.ha, "_token", ""),
+            )
+        except Exception:
+            log.warning("discovery failed; keeping last known rooms",
+                        exc_info=True)
+            return
+        rooms, sensor_room = resolve_rooms(self.config, discovery)
+        self._discovery = discovery
+        self.rooms = rooms
+        self.sensor_room = sensor_room
+        self.tracker.rebind(sensor_room)
+        if self.api is not None:
+            self.api.rooms = rooms
 
     def _record_room_changes(self, snapshot, ts: str) -> None:
         previous, current = self._last_room, snapshot.current_room

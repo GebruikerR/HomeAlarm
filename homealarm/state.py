@@ -23,12 +23,13 @@ class Snapshot:
 
 
 class PresenceTracker:
-    def __init__(self, config: Config):
-        self._room_of = {s.entity_id: s.room for s in config.sensors}
-        self._room_order: list[str] = []
-        for room in self._room_of.values():
-            if room not in self._room_order:
-                self._room_order.append(room)
+    def __init__(self, config: Config,
+                 sensor_room: dict[str, str] | None = None):
+        if sensor_room is None:
+            # legacy fallback: rooms declared per sensor in the config
+            sensor_room = {s.entity_id: s.room for s in config.sensors}
+        self._room_of = dict(sensor_room)
+        self._room_order = _room_order(self._room_of)
         self._count_entities = [
             s.entity_id for s in config.sensors if s.multi_person
         ]
@@ -37,6 +38,15 @@ class PresenceTracker:
         self._room_last_seen: dict[str, datetime] = {}
         # last snapshot produced by update(); the HTTP API serves it
         self.last_snapshot: Snapshot | None = None
+
+    def rebind(self, sensor_room: dict[str, str]) -> None:
+        """Swap the sensor->room mapping after a discovery refresh.
+
+        `_room_of`/`_room_order` are replaced; `_current_room`, `_since`
+        and `_room_last_seen` survive so presence state is not reset.
+        """
+        self._room_of = dict(sensor_room)
+        self._room_order = _room_order(self._room_of)
 
     def update(self, states: dict[str, bool], now: datetime) -> Snapshot:
         occupied: set[str] = set()
@@ -74,6 +84,15 @@ class PresenceTracker:
             target_counts=target_counts,
         )
         return self.last_snapshot
+
+
+def _room_order(room_of: dict[str, str]) -> list[str]:
+    """Distinct rooms in first-seen sensor order."""
+    order: list[str] = []
+    for room in room_of.values():
+        if room not in order:
+            order.append(room)
+    return order
 
 
 def _count_value(value) -> int:
