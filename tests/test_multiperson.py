@@ -2,7 +2,7 @@
 
 from datetime import datetime, timedelta
 
-from homealarm.config import Config, MultiPersonConfig, Room, Sensor
+from homealarm.config import Config, MultiPersonConfig, Sensor
 from homealarm.multiperson import MultiPersonDetector
 from homealarm.state import Snapshot
 
@@ -13,13 +13,9 @@ def make_config(**mp_kwargs) -> Config:
     defaults = dict(confirm_minutes=5, single_confirm_minutes=10)
     defaults.update(mp_kwargs)
     return Config(
-        rooms={
-            "bedroom": Room(id="bedroom", name="Bedroom"),
-            "living": Room(id="living", name="Living room"),
-        },
         sensors=[
-            Sensor(entity_id="binary_sensor.fp2_bedroom", room="bedroom"),
-            Sensor(entity_id="binary_sensor.fp300_living", room="living"),
+            Sensor(entity_id="binary_sensor.fp2_bedroom"),
+            Sensor(entity_id="binary_sensor.fp300_living"),
         ],
         rules=[],
         levels=["urgent"],

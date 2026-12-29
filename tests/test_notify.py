@@ -1,6 +1,6 @@
 import pytest
 
-from homealarm.config import Config, MultiPersonConfig, Room, Sensor
+from homealarm.config import Config, MultiPersonConfig, Sensor
 from homealarm.notify import (
     Notifier,
     RecordingNotifier,
@@ -11,8 +11,7 @@ from homealarm.notify import (
 
 def _config(recipients: list[dict]) -> Config:
     return Config(
-        rooms={"bedroom": Room(id="bedroom", name="Bedroom")},
-        sensors=[Sensor(entity_id="binary_sensor.fp2_bedroom", room="bedroom")],
+        sensors=[Sensor(entity_id="binary_sensor.fp2_bedroom")],
         rules=[],
         levels=["urgent"],
         multiperson=MultiPersonConfig(

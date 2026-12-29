@@ -5,7 +5,6 @@ import {
   configToForm,
   formToConfig,
   validateForm,
-  roomSlug,
   PLATFORMS,
 } from "../card/config-helpers.js";
 
@@ -138,12 +137,6 @@ test("test_form_roundtrip", () => {
   // rooms are discovered and never posted back; ignore_rooms round-trips.
   const { rooms: _rooms, ...expected } = CONFIG;
   assert.deepEqual(formToConfig(form), { ...expected, ignore_rooms: [] });
-});
-
-test("test_room_slug", () => {
-  assert.equal(roomSlug("Living room"), "living-room");
-  assert.equal(roomSlug("Hall & front door"), "hall-front-door");
-  assert.equal(roomSlug("  "), "");
 });
 
 test("test_platforms", () => {

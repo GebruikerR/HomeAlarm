@@ -19,16 +19,6 @@ const WHEN_STILL = /^still for longer than (\d+)m$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 const MINUTES = /^(\d+)m$/;
 
-// roomSlug turns a room name into a config id: lowercase, runs of
-// non-alphanumerics collapse to a single "-", trimmed. Empty when nothing
-// alphanumeric remains.
-export function roomSlug(name) {
-  return String(name || "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
 function parseWhen(when) {
   if (typeof when === "string" && when.match(WHEN_AFTER)) {
     return { condition: "in_room_after", time: when.match(WHEN_AFTER)[1],

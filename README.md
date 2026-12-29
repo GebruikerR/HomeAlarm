@@ -57,19 +57,21 @@ API persists the whole config back to that file and bumps the stored
 writer; the YAML is the background storage format and is safe to edit by
 hand between restarts.
 
-```yaml
-rooms:
-  bedroom:  { name: Bedroom }
-  bathroom: { name: Bathroom }
-  living:   { name: Living room }
+Rooms are not declared in the config: they are the HA areas (discovered
+over the websocket area registry) minus the areas listed in `ignore_rooms`,
+and a sensor's room is the HA area that sensor is assigned to. The config
+only declares sensors, rules, and the ignore list.
 
+```yaml
 sensors:
   - entity: binary_sensor.fp2_bedroom     # HA entity id
-    room: bedroom
-  - entity: binary_sensor.fp300_living
-    room: living
-    zones: [sofa, table]                  # optional, FP300 zones
+    zones: [bed, walkpast]                # optional, FP300 zones
     count_people: true                    # use target count for multi-person
+  - entity: binary_sensor.fp300_living
+    zones: [sofa, table]
+    count_people: true
+
+ignore_rooms: []                          # HA areas excluded from rooms
 
 levels: [normal, urgent, attention]       # attention optional
 
@@ -101,15 +103,14 @@ notify:
 
 ### Configuration reference
 
-- `rooms` — map of room id to `{ name: Display name }`. Every sensor must
-  reference a room id defined here; each sensor is explicitly assigned to
-  exactly one room.
-- `sensors` — list of `{ entity, room, zones, count_people }`:
-  - `entity` (required): HA entity id of the binary sensor.
-  - `room` (required): room id from `rooms`.
+- `sensors` — list of `{ entity, zones, count_people }`:
+  - `entity` (required): HA entity id of the binary sensor. Its room is the
+    HA area the sensor is assigned to; the config does not declare it.
   - `zones` (optional): FP300 zone names the sensor covers.
   - `count_people` (optional, default false): use the sensor's target
     people count for multi-person detection.
+- `ignore_rooms` — list of HA area ids excluded from rooms; the remaining
+    discovered areas become the room tiles.
 - `levels` — ordered list of severity names used by rules and the card's
   colour coding. A rule's `level` must be one of these.
 - `rules` — list of `{ room, when, level, enabled, persistent }`:

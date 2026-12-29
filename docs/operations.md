@@ -8,20 +8,23 @@ of the config file and adopts changes on its next poll without a restart.
 ## Adding a sensor
 
 1. Make sure the binary sensor exists in HA and its entity id is known.
-2. In the visual editor (`homealarm-config` card), add the sensor to the
-   right room tile (drag it from the entity pool, which is filled from
-   `GET /sensors`), or edit the config YAML directly:
+   Rooms are the HA areas minus `ignore_rooms`, and a sensor's room is the
+   HA area the sensor is assigned to: assign the sensor to its area in HA
+   (Settings > Devices & Services > Areas) and it appears in that room.
+2. In the visual editor (`homealarm-config` card), the room tiles are
+   filled from discovery; add the sensor to the config (drag it from the
+   entity pool, which is filled from `GET /sensors`), or edit the config
+   YAML directly:
 
    ```yaml
    sensors:
      - entity: binary_sensor.fp2_kitchen
-       room: kitchen
    ```
 
-   Every sensor is explicitly assigned to exactly one room; the room must
-   exist in `rooms`. For FP300 sensors add `zones: [sofa, table]` and
+   The config declares sensors only — no `rooms:` block and no per-sensor
+   `room:` key. For FP300 sensors add `zones: [sofa, table]` and
    `count_people: true` to use the target people count for multi-person
-   detection.
+   detection. To hide an area entirely, list its id under `ignore_rooms`.
 3. The editor writes the whole config back through `POST /config`; the
    daemon picks it up on the next poll. If another writer changed the config
    first, the write is rejected with 409 and the editor refetches and retries
@@ -89,8 +92,9 @@ debounce.
 
 State lives in two files in the add-on's config directory:
 
-- `homealarm.yaml` — the whole config (rooms, sensors, rules, levels,
-  multi_person, notifiers, recipients).
+- `homealarm.yaml` — the whole config (sensors, rules, levels,
+  multi_person, notifiers, recipients, ignore_rooms). Rooms are discovered
+  from HA and never stored here.
 - `homealarm.db` — SQLite: the `events` timeline, the `alarms` log, and the
   `meta` table holding `config_version`.
 

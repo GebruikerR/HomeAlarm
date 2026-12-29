@@ -26,8 +26,9 @@ class PresenceTracker:
     def __init__(self, config: Config,
                  sensor_room: dict[str, str] | None = None):
         if sensor_room is None:
-            # legacy fallback: rooms declared per sensor in the config
-            sensor_room = {s.entity_id: s.room for s in config.sensors}
+            # rooms are discovered from HA; before the first discovery
+            # refresh no sensor maps to a room yet
+            sensor_room = {}
         self._room_of = dict(sensor_room)
         self._room_order = _room_order(self._room_of)
         self._count_entities = [

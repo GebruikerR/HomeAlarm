@@ -18,16 +18,10 @@ from homealarm.notify import RecordingNotifier
 from homealarm.store import Store
 
 CONFIG_YAML = """
-rooms:
-  bedroom: { name: Bedroom }
-  bathroom: { name: Bathroom }
-
 sensors:
   - entity: binary_sensor.fp2_bedroom
-    room: bedroom
     count_people: true
   - entity: binary_sensor.fp2_bathroom
-    room: bathroom
 
 levels: [normal, urgent]
 
@@ -66,11 +60,23 @@ class FailingNotifier:
 
 
 def _no_discovery(base, token):
-    """Default fake discover_fn for legacy tests: HA is unreachable."""
+    """Fake discover_fn for tests that need HA unreachable: discovery fails."""
     raise OSError("discovery unavailable in tests")
 
 
-def _make_env(tmp_path, config_yaml=CONFIG_YAML, discover_fn=_no_discovery):
+def _default_discovery(base, token):
+    """Default fake discover_fn: HA returns the bedroom/bathroom/kitchen areas."""
+    return Discovery(
+        rooms={"bedroom": Area("bedroom", "Bedroom"),
+               "bathroom": Area("bathroom", "Bathroom"),
+               "kitchen": Area("kitchen", "Kitchen")},
+        sensor_area={BEDROOM: "bedroom", BATHROOM: "bathroom",
+                     "binary_sensor.fp2_kitchen": "kitchen"},
+    )
+
+
+def _make_env(tmp_path, config_yaml=CONFIG_YAML,
+              discover_fn=_default_discovery):
     config_path = tmp_path / "config.yaml"
     config_path.write_text(config_yaml, encoding="utf-8")
     config = load_config(config_path)
@@ -88,11 +94,9 @@ def _make_env(tmp_path, config_yaml=CONFIG_YAML, discover_fn=_no_discovery):
 def _make_config(**overrides) -> Config:
     """New-shape config (no declared rooms) for discovery tests."""
     return Config(
-        rooms={"bedroom": Room(id="bedroom", name="Bedroom"),
-               "bathroom": Room(id="bathroom", name="Bathroom")},
         sensors=[
-            Sensor(entity_id=BEDROOM, room="bedroom", multi_person=True),
-            Sensor(entity_id=BATHROOM, room="bathroom"),
+            Sensor(entity_id=BEDROOM, multi_person=True),
+            Sensor(entity_id=BATHROOM),
         ],
         levels=["normal", "urgent"],
         multiperson=MultiPersonConfig(
@@ -311,11 +315,11 @@ def test_discovery_that_raises_leaves_rooms_empty_and_polling_continues(tmp_path
     assert server.rooms == {}
     assert server.sensor_room == {}
 
-    # the daemon does not crash and keeps polling; the tracker falls back
-    # to the legacy per-sensor rooms until a discovery succeeds
+    # the daemon does not crash and keeps polling; with no discovery the
+    # tracker maps no sensor to a room, so nothing is occupied
     ha.set_state(BEDROOM, "on")
     daemon.poll(datetime(2026, 12, 29, 9, 0))
-    assert daemon.tracker.last_snapshot.occupied_rooms == {"bedroom"}
+    assert daemon.tracker.last_snapshot.occupied_rooms == set()
 
 
 def test_failed_refresh_keeps_last_known_rooms(tmp_path):

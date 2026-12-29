@@ -1,7 +1,5 @@
 from pathlib import Path
 
-import pytest
-
 from homealarm.config import config_from_dict, dump_config, load_config
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "config.example.yaml"
@@ -10,15 +8,15 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "config.example.yaml"
 def test_load_valid_config():
     cfg = load_config(EXAMPLE)
 
-    # rooms come from Home Assistant now; the example declares none
-    assert cfg.rooms == {}
+    # rooms come from Home Assistant now; the config schema has no rooms
+    assert not hasattr(cfg, "rooms")
     assert cfg.ignore_rooms == []
 
     # sensors: friendly keys mapped to dataclass fields
     assert len(cfg.sensors) == 3
     fp2_bedroom = cfg.sensors[0]
     assert fp2_bedroom.entity_id == "binary_sensor.fp2_bedroom"
-    assert fp2_bedroom.room is None
+    assert not hasattr(fp2_bedroom, "room")
     assert fp2_bedroom.zones == ["bed", "walkpast"]
     assert fp2_bedroom.multi_person is True
     assert cfg.sensors[1].zones == []
@@ -73,10 +71,10 @@ def test_new_shape_round_trip():
     }
     cfg = config_from_dict(raw)
     assert cfg.ignore_rooms == ["garage"]
-    assert cfg.rooms == {}
-    assert cfg.sensors[0].room is None
+    assert not hasattr(cfg, "rooms")
+    assert not hasattr(cfg.sensors[0], "room")
     assert cfg.sensors[0].zones == ["bed"]
-    assert cfg.sensors[1].room is None
+    assert not hasattr(cfg.sensors[1], "room")
 
     dumped = dump_config(cfg)
     assert dumped["ignore_rooms"] == ["garage"]
@@ -85,26 +83,29 @@ def test_new_shape_round_trip():
 
     again = config_from_dict(dumped)
     assert again.ignore_rooms == ["garage"]
-    assert again.sensors[0].room is None
+    assert not hasattr(again.sensors[0], "room")
     assert again.sensors[0].zones == ["bed"]
 
 
-def test_legacy_rooms_block_ignored_with_warning(caplog):
+def test_legacy_rooms_and_room_keys_ignored():
+    # the legacy `rooms:` block and per-sensor `room:` keys are gone from
+    # the schema: they load without error and are simply not part of Config
     cfg = config_from_dict({"rooms": {"bedroom": {"name": "Bedroom"}},
                             "sensors": [{"entity": "binary_sensor.a",
                                          "room": "bedroom"}]})
     assert cfg.sensors[0].entity_id == "binary_sensor.a"
+    assert not hasattr(cfg, "rooms")
+    assert not hasattr(cfg.sensors[0], "room")
     assert cfg.ignore_rooms == []
-    assert "rooms" in caplog.text
 
 
-def test_legacy_dump_keeps_rooms_and_room():
+def test_legacy_keys_are_not_dumped():
     cfg = config_from_dict({"rooms": {"bedroom": {"name": "Bedroom"}},
                             "sensors": [{"entity": "binary_sensor.a",
                                          "room": "bedroom"}]})
     dumped = dump_config(cfg)
-    assert dumped["rooms"] == {"bedroom": {"name": "Bedroom"}}
-    assert dumped["sensors"][0]["room"] == "bedroom"
+    assert "rooms" not in dumped
+    assert "room" not in dumped["sensors"][0]
     assert dumped["ignore_rooms"] == []
 
 
@@ -113,9 +114,11 @@ def test_ignore_rooms_defaults_empty():
     assert cfg.ignore_rooms == []
 
 
-def test_invalid_sensor_room_rejected(tmp_path):
-    bad = tmp_path / "bad.yaml"
-    bad.write_text(
+def test_sensor_with_legacy_room_key_still_loads(tmp_path):
+    # a config still carrying the legacy per-sensor `room:` key loads fine;
+    # the key is ignored (rooms are discovered from HA)
+    path = tmp_path / "legacy.yaml"
+    path.write_text(
         "rooms:\n"
         "  bedroom: { name: Bedroom }\n"
         "sensors:\n"
@@ -123,5 +126,7 @@ def test_invalid_sensor_room_rejected(tmp_path):
         "    room: kitchen\n",
         encoding="utf-8",
     )
-    with pytest.raises(ValueError, match="kitchen"):
-        load_config(bad)
+    cfg = load_config(path)
+    assert cfg.sensors[0].entity_id == "binary_sensor.fp2_kitchen"
+    assert not hasattr(cfg, "rooms")
+    assert not hasattr(cfg.sensors[0], "room")

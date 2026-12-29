@@ -15,20 +15,12 @@ from homealarm.state import PresenceTracker
 from homealarm.store import Store
 
 CONFIG_YAML = """
-rooms:
-  bedroom: { name: Bedroom }
-  bathroom: { name: Bathroom }
-  living: { name: Living room }
-
 sensors:
   - entity: binary_sensor.fp2_bedroom
-    room: bedroom
     zones: [bed]
     count_people: true
   - entity: binary_sensor.fp2_bathroom
-    room: bathroom
   - entity: binary_sensor.fp300_living
-    room: living
     count_people: true
 
 levels: [normal, urgent, attention]
@@ -61,14 +53,24 @@ def env(tmp_path):
     config_path.write_text(CONFIG_YAML, encoding="utf-8")
     config = load_config(config_path)
     store = Store(tmp_path / "homealarm.db")
-    tracker = PresenceTracker(config)
+    sensor_room = {
+        "binary_sensor.fp2_bedroom": "bedroom",
+        "binary_sensor.fp2_bathroom": "bathroom",
+        "binary_sensor.fp300_living": "living",
+    }
+    tracker = PresenceTracker(config, sensor_room)
     server = serve(
         "127.0.0.1", 0, "tok", store, config, tracker,
         config_path=config_path,
     )
     # the daemon overwrites api.rooms on each discovery refresh; simulate
-    # one refresh so the discovered rooms match the config's rooms
-    server.rooms = dict(config.rooms)
+    # one refresh with the rooms HA discovery would return
+    server.rooms = {
+        "bedroom": Room("bedroom", "Bedroom"),
+        "bathroom": Room("bathroom", "Bathroom"),
+        "living": Room("living", "Living room"),
+    }
+    server.sensor_room = dict(sensor_room)
     yield SimpleNamespace(
         server=server,
         store=store,
@@ -216,7 +218,6 @@ def test_get_config_shape(env):
     }
     assert config["sensors"][0] == {
         "entity": "binary_sensor.fp2_bedroom",
-        "room": "bedroom",
         "zones": ["bed"],
         "count_people": True,
     }
@@ -228,8 +229,12 @@ def test_get_config_shape(env):
     }
     assert config["notify"] == {"recipients": [{"name": "Alice",
                                                  "via": "telegram"}]}
-    # discovery data rides along; empty until a refresh populates it
-    assert config["sensor_room"] == {}
+    # discovery data rides along; the fixture simulated one refresh
+    assert config["sensor_room"] == {
+        "binary_sensor.fp2_bedroom": "bedroom",
+        "binary_sensor.fp2_bathroom": "bathroom",
+        "binary_sensor.fp300_living": "living",
+    }
 
 
 def test_post_config_stale_version_rejected(env):
@@ -290,7 +295,7 @@ def test_post_config_replaces_and_persists(env):
 
     assert status == 200
     assert body == {"config_version": 2}
-    assert list(env.server.config.rooms) == ["kitchen"]
+    assert env.server.config.sensors[0].entity_id == "binary_sensor.fp2_kitchen"
     saved = env.config_path.read_text(encoding="utf-8")
     assert "kitchen" in saved
     # rooms are discovered, never persisted

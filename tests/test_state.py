@@ -1,27 +1,27 @@
 from datetime import datetime, timedelta
 
-from homealarm.config import Config, MultiPersonConfig, Room, Sensor
+from homealarm.config import Config, MultiPersonConfig, Sensor
 from homealarm.state import PresenceTracker
 
 T0 = datetime(2026, 12, 29, 8, 0, 0)
 T1 = T0 + timedelta(minutes=5)
 T2 = T0 + timedelta(minutes=10)
 
+# the sensor -> room map discovery would produce for make_config()
+SENSOR_ROOM = {
+    "binary_sensor.fp2_bedroom": "bedroom",
+    "binary_sensor.fp2_bathroom": "bathroom",
+    "binary_sensor.fp300_living": "living",
+}
+
 
 def make_config() -> Config:
     return Config(
-        rooms={
-            "bedroom": Room(id="bedroom", name="Bedroom"),
-            "bathroom": Room(id="bathroom", name="Bathroom"),
-            "garage": Room(id="garage", name="Garage"),  # no sensors
-            "living": Room(id="living", name="Living room"),
-        },
         sensors=[
-            Sensor(entity_id="binary_sensor.fp2_bedroom", room="bedroom"),
-            Sensor(entity_id="binary_sensor.fp2_bathroom", room="bathroom"),
+            Sensor(entity_id="binary_sensor.fp2_bedroom"),
+            Sensor(entity_id="binary_sensor.fp2_bathroom"),
             Sensor(
                 entity_id="binary_sensor.fp300_living",
-                room="living",
                 multi_person=True,
             ),
         ],
@@ -36,7 +36,7 @@ def make_config() -> Config:
 
 
 def test_current_room_follows_presence():
-    tracker = PresenceTracker(make_config())
+    tracker = PresenceTracker(make_config(), SENSOR_ROOM)
 
     snap = tracker.update({"binary_sensor.fp2_bedroom": True}, T0)
     assert snap.current_room == "bedroom"
@@ -57,7 +57,7 @@ def test_current_room_follows_presence():
 
 
 def test_room_with_no_sensor_never_occupied():
-    tracker = PresenceTracker(make_config())
+    tracker = PresenceTracker(make_config(), SENSOR_ROOM)
 
     snap = tracker.update({"binary_sensor.fp2_bathroom": True}, T0)
     assert "garage" not in snap.occupied_rooms
@@ -70,7 +70,7 @@ def test_room_with_no_sensor_never_occupied():
 
 
 def test_tracker_occupies_rooms_from_injected_sensor_room_map():
-    # the injected map, not the config's per-sensor room, decides occupancy
+    # the injected map, not the config, decides occupancy
     tracker = PresenceTracker(
         make_config(), {"binary_sensor.fp2_bedroom": "living"}
     )
@@ -125,7 +125,7 @@ def test_rebind_keeps_room_last_seen_when_room_goes_idle():
 
 
 def test_target_counts_for_multi_person_sensors():
-    tracker = PresenceTracker(make_config())
+    tracker = PresenceTracker(make_config(), SENSOR_ROOM)
 
     snap = tracker.update(
         {

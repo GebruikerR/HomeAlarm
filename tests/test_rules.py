@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from homealarm.config import Config, MultiPersonConfig, Room, Rule, Sensor
+from homealarm.config import Config, MultiPersonConfig, Rule, Sensor
 from homealarm.rules import RuleEngine, Trip
 from homealarm.state import Snapshot
 
@@ -9,17 +9,11 @@ T0 = datetime(2026, 12, 29, 8, 0, 0)
 
 def make_config(rules: list[Rule]) -> Config:
     return Config(
-        rooms={
-            "bedroom": Room(id="bedroom", name="Bedroom"),
-            "bathroom": Room(id="bathroom", name="Bathroom"),
-            "living": Room(id="living", name="Living room"),
-        },
         sensors=[
-            Sensor(entity_id="binary_sensor.fp2_bedroom", room="bedroom"),
-            Sensor(entity_id="binary_sensor.fp2_bathroom", room="bathroom"),
+            Sensor(entity_id="binary_sensor.fp2_bedroom"),
+            Sensor(entity_id="binary_sensor.fp2_bathroom"),
             Sensor(
                 entity_id="binary_sensor.fp300_living",
-                room="living",
                 multi_person=True,
             ),
         ],
