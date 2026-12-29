@@ -57,7 +57,9 @@ class Alarm:
 
 class Store:
     def __init__(self, path):
-        self._conn = sqlite3.connect(path)
+        # check_same_thread=False: the daemon loop and the HTTP API thread
+        # share one connection; writes are small and serialized by SQLite.
+        self._conn = sqlite3.connect(path, check_same_thread=False)
         self._conn.executescript(_SCHEMA)
 
     def add_event(self, ts, room, zone, kind):

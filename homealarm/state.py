@@ -35,6 +35,8 @@ class PresenceTracker:
         self._current_room: str | None = None
         self._since: datetime | None = None
         self._room_last_seen: dict[str, datetime] = {}
+        # last snapshot produced by update(); the HTTP API serves it
+        self.last_snapshot: Snapshot | None = None
 
     def update(self, states: dict[str, bool], now: datetime) -> Snapshot:
         occupied: set[str] = set()
@@ -64,13 +66,14 @@ class PresenceTracker:
             self._current_room = None
             self._since = None
 
-        return Snapshot(
+        self.last_snapshot = Snapshot(
             current_room=self._current_room,
             since=self._since,
             room_last_seen=dict(self._room_last_seen),
             occupied_rooms=occupied,
             target_counts=target_counts,
         )
+        return self.last_snapshot
 
 
 def _count_value(value) -> int:

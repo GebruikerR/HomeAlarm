@@ -83,7 +83,11 @@ def _parse_minutes(value: str) -> int:
 def load_config(path: str | Path) -> Config:
     """Parse and validate the friendly YAML config at `path`."""
     raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+    return config_from_dict(raw)
 
+
+def config_from_dict(raw: dict) -> Config:
+    """Build and validate a Config from the friendly dict form."""
     rooms = {
         room_id: Room(id=room_id, name=spec["name"])
         for room_id, spec in (raw.get("rooms") or {}).items()
@@ -149,3 +153,61 @@ def load_config(path: str | Path) -> Config:
         notifiers=list(raw.get("notifiers") or []),
         recipients=list(notify.get("recipients") or []),
     )
+
+
+def dump_config(config: Config) -> dict:
+    """Serialize a Config back to the friendly dict form (YAML-ready)."""
+    return {
+        "rooms": {
+            room_id: {"name": room.name}
+            for room_id, room in config.rooms.items()
+        },
+        "sensors": [
+            {
+                "entity": sensor.entity_id,
+                "room": sensor.room,
+                "zones": list(sensor.zones),
+                "count_people": sensor.multi_person,
+            }
+            for sensor in config.sensors
+        ],
+        "levels": list(config.levels),
+        "rules": [
+            {
+                "room": rule.room,
+                "when": _when_string(rule),
+                "level": rule.severity,
+                "enabled": rule.enabled,
+                "persistent": rule.persistent,
+            }
+            for rule in config.rules
+        ],
+        "multi_person": {
+            "confirm": f"{config.multiperson.confirm_minutes}m",
+            "back_to_single": (
+                f"{config.multiperson.single_confirm_minutes}m"
+            ),
+            **(
+                {"alarm_after": f"{config.multiperson.alarm_after_minutes}m"}
+                if config.multiperson.alarm_after_minutes is not None
+                else {}
+            ),
+            **(
+                {"alarm_between": list(config.multiperson.alarm_hours)}
+                if config.multiperson.alarm_hours is not None
+                else {}
+            ),
+        },
+        "notify": {"recipients": [dict(r) for r in config.recipients]},
+        "notifiers": [dict(n) for n in config.notifiers],
+    }
+
+
+def _when_string(rule: Rule) -> str:
+    if rule.condition == "in_room_after":
+        return f"after {rule.time}"
+    if rule.condition == "dwell_gt":
+        return f"longer than {rule.minutes}m"
+    if rule.condition == "present_still_gt":
+        return f"still for longer than {rule.minutes}m"
+    raise ValueError(f"unknown rule condition {rule.condition!r}")

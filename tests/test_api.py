@@ -1,0 +1,346 @@
+"""HTTP API tests: read endpoints, rule edit, config edit, auth."""
+
+import json
+import urllib.error
+import urllib.request
+from datetime import datetime
+from types import SimpleNamespace
+
+import pytest
+
+from homealarm.api import serve
+from homealarm.config import load_config
+from homealarm.state import PresenceTracker
+from homealarm.store import Store
+
+CONFIG_YAML = """
+rooms:
+  bedroom: { name: Bedroom }
+  bathroom: { name: Bathroom }
+  living: { name: Living room }
+
+sensors:
+  - entity: binary_sensor.fp2_bedroom
+    room: bedroom
+    zones: [bed]
+    count_people: true
+  - entity: binary_sensor.fp2_bathroom
+    room: bathroom
+  - entity: binary_sensor.fp300_living
+    room: living
+    count_people: true
+
+levels: [normal, urgent, attention]
+
+rules:
+  - room: bedroom
+    when: after 09:30
+    level: urgent
+  - room: bathroom
+    when: longer than 60m
+    level: urgent
+  - room: living
+    when: still for longer than 120m
+    level: urgent
+    persistent: true
+
+multi_person:
+  confirm: 5m
+  back_to_single: 10m
+
+notify:
+  recipients:
+    - { name: Alice, via: telegram }
+"""
+
+
+@pytest.fixture
+def env(tmp_path):
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(CONFIG_YAML, encoding="utf-8")
+    config = load_config(config_path)
+    store = Store(tmp_path / "homealarm.db")
+    tracker = PresenceTracker(config)
+    server = serve(
+        "127.0.0.1", 0, "tok", store, config, tracker,
+        config_path=config_path,
+    )
+    yield SimpleNamespace(
+        server=server,
+        store=store,
+        config=config,
+        tracker=tracker,
+        config_path=config_path,
+        base=f"http://127.0.0.1:{server.server_address[1]}",
+    )
+    server.shutdown()
+    server.server_close()
+
+
+def _request(base, path, method="GET", body=None, token=None):
+    data = json.dumps(body).encode("utf-8") if body is not None else None
+    headers = {"Content-Type": "application/json"}
+    if token is not None:
+        headers["Authorization"] = f"Bearer {token}"
+    request = urllib.request.Request(
+        base + path, data=data, headers=headers, method=method
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=5) as response:
+            return response.status, json.loads(response.read().decode())
+    except urllib.error.HTTPError as error:
+        return error.code, json.loads(error.read().decode())
+
+
+def test_get_state_shape(env):
+    env.tracker.update(
+        {
+            "binary_sensor.fp2_bedroom": True,
+            "binary_sensor.fp2_bathroom": False,
+            "binary_sensor.fp300_living": False,
+        },
+        datetime(2026, 12, 29, 9, 0),
+    )
+    env.store.add_alarm("2026-12-29T09:30:00", "bedroom", "in_room_after",
+                        "urgent")
+    env.store.set_alarm_paused(1, True)
+    env.server.multi_person = True
+    env.server.paused = True
+
+    status, body = _request(env.base, "/state")
+
+    assert status == 200
+    assert body["current_room"] == "bedroom"
+    assert body["since"] == "2026-12-29T09:00:00"
+    assert body["room_last_seen"] == {}
+    assert body["occupied_rooms"] == ["bedroom"]
+    assert body["target_counts"] == {
+        "binary_sensor.fp2_bedroom": 1,
+        "binary_sensor.fp300_living": 0,
+    }
+    assert body["multi_person"] is True
+    assert body["paused"] is True
+    assert body["alarms"] == [
+        {
+            "id": 1,
+            "ts": "2026-12-29T09:30:00",
+            "room": "bedroom",
+            "rule": "in_room_after",
+            "level": "urgent",
+            "paused": True,
+            "cleared_ts": None,
+        }
+    ]
+    assert body["config_version"] == 1
+
+def test_post_rule_stale_version_rejected(env):
+    status, body = _request(
+        env.base, "/rules", method="POST", token="tok",
+        body={"room": "bathroom", "rule": 0, "fields": {"minutes": 90},
+              "config_version": 99},
+    )
+
+    assert status == 409
+    assert body == {"error": "stale config_version", "current": 1}
+    # the rule was not touched
+    assert env.config.rules[1].minutes == 60
+
+
+def test_post_rule_applies_fields_and_persists(env):
+    status, body = _request(
+        env.base, "/rules", method="POST", token="tok",
+        body={"room": "bathroom", "rule": 0,
+              "fields": {"minutes": 90, "severity": "attention"},
+              "config_version": 1},
+    )
+
+    assert status == 200
+    assert body == {"config_version": 2}
+    assert env.config.rules[1].minutes == 90
+    assert env.config.rules[1].severity == "attention"
+    assert env.store.config_version() == 2
+    saved = env.config_path.read_text(encoding="utf-8")
+    assert "longer than 90m" in saved
+    assert "level: attention" in saved
+
+
+def test_post_rule_unknown_room_rejected(env):
+    status, body = _request(
+        env.base, "/rules", method="POST", token="tok",
+        body={"room": "attic", "rule": 0, "fields": {"minutes": 5},
+              "config_version": 1},
+    )
+
+    assert status == 404
+    assert "attic" in body["error"]
+
+
+def test_post_rule_unknown_field_rejected(env):
+    status, body = _request(
+        env.base, "/rules", method="POST", token="tok",
+        body={"room": "bathroom", "rule": 0, "fields": {"colour": "red"},
+              "config_version": 1},
+    )
+
+    assert status == 400
+    assert "colour" in body["error"]
+
+
+def test_get_config_shape(env):
+    status, body = _request(env.base, "/config")
+
+    assert status == 200
+    assert body["config_version"] == 1
+    config = body["config"]
+    assert config["rooms"] == {
+        "bedroom": {"name": "Bedroom"},
+        "bathroom": {"name": "Bathroom"},
+        "living": {"name": "Living room"},
+    }
+    assert config["sensors"][0] == {
+        "entity": "binary_sensor.fp2_bedroom",
+        "room": "bedroom",
+        "zones": ["bed"],
+        "count_people": True,
+    }
+    assert [rule["when"] for rule in config["rules"]] == [
+        "after 09:30", "longer than 60m", "still for longer than 120m",
+    ]
+    assert config["multi_person"] == {
+        "confirm": "5m", "back_to_single": "10m",
+    }
+    assert config["notify"] == {"recipients": [{"name": "Alice",
+                                                 "via": "telegram"}]}
+
+
+def test_post_config_stale_version_rejected(env):
+    status, body = _request(
+        env.base, "/config", method="POST", token="tok",
+        body={"config_version": 7, "config": {}},
+    )
+
+    assert status == 409
+    assert body == {"error": "stale config_version", "current": 1}
+
+
+def test_post_config_invalid_rejected(env):
+    status, body = _request(
+        env.base, "/config", method="POST", token="tok",
+        body={"config_version": 1, "config": {
+            "rooms": {"bedroom": {"name": "Bedroom"}},
+            "sensors": [],
+            "levels": ["urgent"],
+            "rules": [{"room": "bedroom", "when": "after 09:30",
+                       "level": "urgent"}],
+            "multi_person": {"confirm": "5m", "back_to_single": "10m"},
+        }},
+    )
+    assert status == 200
+
+    status, body = _request(
+        env.base, "/config", method="POST", token="tok",
+        body={"config_version": 2, "config": {
+            "rooms": {"bedroom": {"name": "Bedroom"}},
+            "sensors": [],
+            "levels": ["urgent"],
+            "rules": [{"room": "bedroom", "when": "after 09:30",
+                       "level": "critical"}],
+            "multi_person": {"confirm": "5m", "back_to_single": "10m"},
+        }},
+    )
+
+    assert status == 400
+    assert "critical" in body["error"]
+
+
+def test_post_config_replaces_and_persists(env):
+    new_config = {
+        "rooms": {"kitchen": {"name": "Kitchen"}},
+        "sensors": [{"entity": "binary_sensor.fp2_kitchen",
+                     "room": "kitchen"}],
+        "levels": ["urgent"],
+        "rules": [{"room": "kitchen", "when": "longer than 30m",
+                   "level": "urgent"}],
+        "multi_person": {"confirm": "5m", "back_to_single": "10m"},
+        "notify": {"recipients": []},
+    }
+    status, body = _request(
+        env.base, "/config", method="POST", token="tok",
+        body={"config_version": 1, "config": new_config},
+    )
+
+    assert status == 200
+    assert body == {"config_version": 2}
+    assert list(env.server.config.rooms) == ["kitchen"]
+    saved = env.config_path.read_text(encoding="utf-8")
+    assert "kitchen" in saved
+    status, body = _request(env.base, "/config")
+    assert body["config"]["rooms"] == {"kitchen": {"name": "Kitchen"}}
+
+
+def test_get_sensors_without_ha_lists_configured(env):
+    status, body = _request(env.base, "/sensors")
+
+    assert status == 200
+    assert body == {"entities": [
+        "binary_sensor.fp2_bedroom",
+        "binary_sensor.fp2_bathroom",
+        "binary_sensor.fp300_living",
+    ]}
+
+
+def test_get_sensors_with_ha_client(env):
+    from homealarm.ha import FakeHA
+
+    ha = FakeHA()
+    ha.set_state("binary_sensor.fp2_hall", "on")
+    ha.set_state("sensor.weather", "sunny")
+    env.server.ha = ha
+
+    status, body = _request(env.base, "/sensors")
+
+    assert status == 200
+    assert body == {"entities": ["binary_sensor.fp2_hall",
+                                 "sensor.weather"]}
+
+
+def test_post_without_token_rejected(env):
+    status, body = _request(
+        env.base, "/rules", method="POST",
+        body={"room": "bathroom", "rule": 0, "fields": {"minutes": 90},
+              "config_version": 1},
+    )
+
+    assert status == 401
+    assert body == {"error": "unauthorized"}
+
+    status, body = _request(
+        env.base, "/rules", method="POST", token="wrong",
+        body={"room": "bathroom", "rule": 0, "fields": {"minutes": 90},
+              "config_version": 1},
+    )
+
+    assert status == 401
+
+
+def test_timeline_interleaves_alarms(env):
+    env.store.add_event("2026-12-29T09:00:00", "bedroom", "bed", "enter")
+    env.store.add_event("2026-12-29T09:05:00", "hall", None, "exit")
+    env.store.add_event("2026-12-28T23:00:00", "kitchen", None, "enter")
+    env.store.add_alarm("2026-12-29T09:03:00", "bedroom", "in_room_after",
+                        "urgent")
+    env.store.add_alarm("2026-12-28T22:00:00", "hall", "dwell_gt", "normal")
+
+    status, body = _request(env.base, "/timeline?day=2026-12-29")
+
+    assert status == 200
+    assert body["day"] == "2026-12-29"
+    assert body["events"] == [
+        {"ts": "2026-12-29T09:00:00", "room": "bedroom", "zone": "bed",
+         "kind": "enter"},
+        {"ts": "2026-12-29T09:03:00", "room": "bedroom",
+         "rule": "in_room_after", "level": "urgent", "paused": False,
+         "cleared_ts": None, "kind": "alarm"},
+        {"ts": "2026-12-29T09:05:00", "room": "hall", "zone": None,
+         "kind": "exit"},
+    ]

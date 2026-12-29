@@ -35,6 +35,10 @@ class HAClient:
         }
         return {entity_id: known.get(entity_id, False) for entity_id in wanted}
 
+    def get_entities(self) -> list[str]:
+        """Return every entity_id HA reports from /api/states."""
+        return [item["entity_id"] for item in self._get_json(STATES_URL)]
+
     def write_back(self, snapshot: Snapshot, alarms: list) -> None:
         """Post the snapshot and alarm summary to the dedicated HA entities."""
         multi_person = (
@@ -92,6 +96,9 @@ class FakeHA:
             entity_id: self._states.get(entity_id, False)
             for entity_id in entity_ids
         }
+
+    def get_entities(self) -> list[str]:
+        return list(self._states)
 
     def write_back(self, snapshot: Snapshot, alarms: list) -> None:
         multi_person = (

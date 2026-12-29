@@ -1,0 +1,269 @@
+"""HTTP API for the home alarm daemon.
+
+`serve` starts a threaded stdlib http.server and returns the running server.
+Read endpoints (GET /state, /timeline, /config, /sensors) are open; write
+endpoints (POST /rules, POST /config) require the bearer token and reject a
+stale config_version with 409. The daemon is the single owner of config:
+every write persists the whole config back to `config_path` (YAML) and bumps
+the store's config_version; the daemon reloads its own config after a write.
+
+The current snapshot comes from `tracker.last_snapshot`; the daemon pushes
+`multi_person` and `paused` onto the server each loop from the detector.
+POST /rules addresses a rule by room plus its 0-based index among that
+room's rules; POST /config replaces the whole config in the friendly form.
+"""
+
+from __future__ import annotations
+
+import hmac
+import json
+import threading
+import yaml
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from datetime import datetime
+from urllib.parse import parse_qs, urlsplit
+
+from homealarm.config import Rule, config_from_dict, dump_config
+
+_CONDITIONS = {"dwell_gt", "present_still_gt", "in_room_after"}
+_RULE_FIELDS = {"condition", "time", "minutes", "severity", "enabled",
+                "persistent"}
+
+
+class ApiServer(ThreadingHTTPServer):
+    daemon_threads = True
+
+    def __init__(self, host, port, token, store, config, tracker,
+                 config_path=None, ha=None):
+        super().__init__((host, port), _ApiHandler)
+        self.token = token
+        self.store = store
+        self.config = config
+        self.tracker = tracker
+        self.config_path = config_path
+        self.ha = ha
+        # pushed by the daemon loop each iteration from the detector
+        self.multi_person = False
+        self.paused = False
+
+    # --- responses served to the handler ---
+
+    def state(self) -> dict:
+        snapshot = self.tracker.last_snapshot
+        return {
+            "current_room": snapshot.current_room if snapshot else None,
+            "since": (
+                snapshot.since.isoformat()
+                if snapshot and snapshot.since is not None
+                else None
+            ),
+            "room_last_seen": {
+                room: ts.isoformat()
+                for room, ts in (snapshot.room_last_seen.items()
+                                 if snapshot else [])
+            },
+            "occupied_rooms": (
+                sorted(snapshot.occupied_rooms) if snapshot else []
+            ),
+            "target_counts": (
+                dict(snapshot.target_counts) if snapshot else {}
+            ),
+            "multi_person": self.multi_person,
+            "paused": self.paused,
+            "alarms": [
+                {
+                    "id": alarm.id,
+                    "ts": alarm.ts,
+                    "room": alarm.room,
+                    "rule": alarm.rule,
+                    "level": alarm.level,
+                    "paused": alarm.paused,
+                    "cleared_ts": alarm.cleared_ts,
+                }
+                for alarm in self.store.alarms()
+                if alarm.cleared_ts is None
+            ],
+            "config_version": self.store.config_version(),
+        }
+
+    def timeline(self, day: str) -> dict:
+        events = [
+            {"ts": event.ts, "room": event.room, "zone": event.zone,
+             "kind": event.kind}
+            for event in self.store.timeline(day)
+        ]
+        alarms = [
+            {"ts": alarm.ts, "room": alarm.room, "rule": alarm.rule,
+             "level": alarm.level, "paused": alarm.paused,
+             "cleared_ts": alarm.cleared_ts, "kind": "alarm"}
+            for alarm in self.store.alarms()
+            if alarm.ts.startswith(day)
+        ]
+        merged = sorted(events + alarms, key=lambda item: item["ts"])
+        return {"day": day, "events": merged}
+
+    def config_payload(self) -> dict:
+        return {
+            "config_version": self.store.config_version(),
+            "config": dump_config(self.config),
+        }
+
+    def sensors(self) -> dict:
+        if self.ha is not None:
+            return {"entities": list(self.ha.get_entities())}
+        return {"entities": [s.entity_id for s in self.config.sensors]}
+
+    # --- writes ---
+
+    def post_rules(self, body: dict) -> tuple[int, dict]:
+        version = body.get("config_version")
+        if version != self.store.config_version():
+            return 409, {"error": "stale config_version",
+                         "current": self.store.config_version()}
+        room = body.get("room")
+        index = body.get("rule")
+        fields = body.get("fields")
+        if not isinstance(room, str) or room not in self.config.rooms:
+            return 404, {"error": f"unknown room {room!r}"}
+        rules = [r for r in self.config.rules if r.room == room]
+        if not isinstance(index, int) or not 0 <= index < len(rules):
+            return 404, {"error": f"unknown rule index {index!r} for room "
+                                  f"{room!r}"}
+        if not isinstance(fields, dict):
+            return 400, {"error": "fields must be an object"}
+        unknown = set(fields) - _RULE_FIELDS
+        if unknown:
+            return 400, {"error": f"unknown rule fields {sorted(unknown)}"}
+        rule = rules[index]
+        try:
+            _apply_fields(rule, fields, self.config.levels)
+        except (ValueError, TypeError) as error:
+            return 400, {"error": str(error)}
+        self._persist_and_bump()
+        return 200, {"config_version": self.store.config_version()}
+
+    def post_config(self, body: dict) -> tuple[int, dict]:
+        version = body.get("config_version")
+        if version != self.store.config_version():
+            return 409, {"error": "stale config_version",
+                         "current": self.store.config_version()}
+        raw = body.get("config")
+        if not isinstance(raw, dict):
+            return 400, {"error": "config must be an object"}
+        try:
+            new_config = config_from_dict(raw)
+        except (ValueError, KeyError, TypeError) as error:
+            return 400, {"error": str(error)}
+        self.config = new_config
+        self._persist_and_bump()
+        return 200, {"config_version": self.store.config_version()}
+
+    def _persist_and_bump(self) -> None:
+        self.store.bump_config_version()
+        if self.config_path is not None:
+            text = yaml.safe_dump(dump_config(self.config), sort_keys=False)
+            with open(self.config_path, "w", encoding="utf-8") as handle:
+                handle.write(text)
+
+
+def _apply_fields(rule: Rule, fields: dict, levels: list[str]) -> None:
+    """Validate the whole edit first, then apply it; never half-mutate."""
+    condition = fields.get("condition", rule.condition)
+    if condition not in _CONDITIONS:
+        raise ValueError(f"unknown condition {condition!r}")
+    time = fields.get("time", rule.time)
+    minutes = fields.get("minutes", rule.minutes)
+    if minutes is not None:
+        minutes = int(minutes)
+    severity = fields.get("severity", rule.severity)
+    if severity not in levels:
+        raise ValueError(
+            f"severity {severity!r} not in levels {levels!r}"
+        )
+    if condition == "in_room_after" and time is None:
+        raise ValueError("in_room_after rules need a time")
+    if condition in {"dwell_gt", "present_still_gt"} and (
+        minutes is None or minutes <= 0
+    ):
+        raise ValueError("dwell rules need a positive minutes threshold")
+    rule.condition = condition
+    rule.time = time
+    rule.minutes = minutes
+    rule.severity = severity
+    if "enabled" in fields:
+        rule.enabled = bool(fields["enabled"])
+    if "persistent" in fields:
+        rule.persistent = bool(fields["persistent"])
+
+
+class _ApiHandler(BaseHTTPRequestHandler):
+    server_version = "homealarm-api/1.0"
+
+    def do_GET(self):
+        path = urlsplit(self.path).path
+        if path == "/state":
+            self._json(200, self.server.state())
+        elif path == "/timeline":
+            query = parse_qs(urlsplit(self.path).query)
+            day = query.get("day", [datetime.now().date().isoformat()])[0]
+            self._json(200, self.server.timeline(day))
+        elif path == "/config":
+            self._json(200, self.server.config_payload())
+        elif path == "/sensors":
+            self._json(200, self.server.sensors())
+        else:
+            self._json(404, {"error": "not found"})
+
+    def do_POST(self):
+        path = urlsplit(self.path).path
+        # drain the request body before any early response: on Windows a
+        # close-with-body-pending makes the client's next read abort (RST)
+        try:
+            length = int(self.headers.get("Content-Length", 0))
+            raw = self.rfile.read(length)
+        except ValueError:
+            raw = b""
+        if not self._authorized():
+            self._json(401, {"error": "unauthorized"})
+            return
+        try:
+            body = json.loads(raw.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            self._json(400, {"error": "invalid JSON body"})
+            return
+        if path == "/rules":
+            status, payload = self.server.post_rules(body)
+        elif path == "/config":
+            status, payload = self.server.post_config(body)
+        else:
+            status, payload = 404, {"error": "not found"}
+        self._json(status, payload)
+
+    def _authorized(self) -> bool:
+        header = self.headers.get("Authorization", "")
+        return hmac.compare_digest(header, f"Bearer {self.server.token}")
+
+    def _json(self, status: int, payload: dict) -> None:
+        data = json.dumps(payload).encode("utf-8")
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, format, *args):
+        pass  # keep daemon output clean
+
+
+def serve(api_host, api_port, token, store, config, tracker, *,
+          config_path=None, ha=None) -> ApiServer:
+    """Start the API on (api_host, api_port) in a daemon thread; return it."""
+    server = ApiServer(
+        api_host, api_port, token, store, config, tracker,
+        config_path=config_path, ha=ha,
+    )
+    thread = threading.Thread(
+        target=server.serve_forever, name="homealarm-api", daemon=True
+    )
+    thread.start()
+    return server
