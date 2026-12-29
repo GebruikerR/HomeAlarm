@@ -53,6 +53,13 @@ def test_overlap_under_confirm_does_not_flip():
     assert detector.update(counts, T0 + timedelta(minutes=4)) is False
     assert detector.paused is False
 
+    # the FP300 positive path: target count 2 held for the full confirm
+    # window flips multi-person and sets paused
+    fp300 = MultiPersonDetector(make_config())
+    assert fp300.update(counts, T0) is False
+    assert fp300.update(counts, T0 + timedelta(minutes=5)) is True
+    assert fp300.paused is True
+
 
 def test_reset_on_return_to_single():
     detector = MultiPersonDetector(make_config())
