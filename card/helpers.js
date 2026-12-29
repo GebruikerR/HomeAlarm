@@ -1,0 +1,44 @@
+// Pure helpers for the homealarm card; node-testable, no DOM access.
+
+// filterEvents keeps the events the active filters allow:
+// - rooms: keep events whose room is listed (empty/missing = all rooms)
+// - severities: keep only alarms whose level is listed (non-alarm events
+//   are dropped whenever a severity filter is active)
+// - alarmsOnly: keep only kind === "alarm"
+export function filterEvents(events, filters) {
+  const f = filters || {};
+  const rooms = f.rooms && f.rooms.length ? new Set(f.rooms) : null;
+  const severities =
+    f.severities && f.severities.length ? new Set(f.severities) : null;
+  return events.filter((event) => {
+    if (f.alarmsOnly && event.kind !== "alarm") return false;
+    if (rooms && !rooms.has(event.room)) return false;
+    if (severities) {
+      if (event.kind !== "alarm") return false;
+      if (!severities.has(event.level)) return false;
+    }
+    return true;
+  });
+}
+
+// formatDuration renders a millisecond span as whole minutes, e.g. "62m".
+export function formatDuration(ms) {
+  const minutes = Math.floor(Math.max(0, ms) / 60_000);
+  return `${minutes}m`;
+}
+
+// formatSince renders an ISO timestamp as "HH:MM" when it falls on the same
+// local day as `now`, otherwise "MM-DD HH:MM".
+export function formatSince(ts, now) {
+  const date = new Date(ts);
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  const hh = String(date.getHours()).padStart(2, "0");
+  const mm = String(date.getMinutes()).padStart(2, "0");
+  if (sameDay) return `${hh}:${mm}`;
+  const mo = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  return `${mo}-${dd} ${hh}:${mm}`;
+}
