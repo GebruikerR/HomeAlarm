@@ -1,0 +1,305 @@
+"""Main loop for the home alarm daemon.
+
+Wires one poll cycle: HA state read -> presence tracker -> multi-person
+detector -> rule engine -> fire-once bookkeeping -> SQLite store -> notifier
+dispatch -> HA write-back -> API server state push.
+
+Fire-once semantics: a trip fires one notification the first time it is
+seen; while it keeps tripping it is not re-notified; when `resolve` says the
+condition no longer holds the alarm is cleared silently (no second
+notification); a re-trip after clear fires again.
+
+Pause semantics: while the detector is paused, non-persistent trips are
+recorded but not notified and open alarms carry the paused tag; persistent
+rules keep firing. When multi-person ends, timers reset and paused trips do
+not become newly open (no re-notify on resume).
+
+Config reload: after a POST /config the API server swaps its config object;
+the loop adopts the server's config each poll and rebuilds tracker, detector,
+rule engine, and notifiers, so new rooms/rules/sensors take effect without a
+restart.
+
+Runtime configuration: HA credentials come from HA_BASE_URL and HA_TOKEN
+environment variables (see .env for live runs); the API bearer token from
+HOMEALARM_API_TOKEN (default "homealarm"); the poll interval from
+HOMEALARM_POLL_INTERVAL seconds (default 15). The config path defaults to
+/config/homealarm.yaml, the HA add-on's data directory; override with
+--config or HOMEALARM_CONFIG. The SQLite database defaults to
+homealarm.db next to the config file.
+"""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import time
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
+
+from homealarm.api import ApiServer, serve
+from homealarm.config import Config, load_config
+from homealarm.ha import HAClient
+from homealarm.multiperson import MultiPersonDetector
+from homealarm.notify import Notifier, build_notifiers
+from homealarm.rules import RuleEngine, Trip
+from homealarm.state import PresenceTracker
+from homealarm.store import Store
+
+log = logging.getLogger("homealarm")
+
+DEFAULT_CONFIG_PATH = Path("/config/homealarm.yaml")
+DEFAULT_API_TOKEN = "homealarm"
+DEFAULT_POLL_INTERVAL = 15.0
+
+# the multi-person alarm is not a room rule; it gets its own open-alarms key
+MULTI_ROOM = "multi_person"
+_MULTI_KEY = (MULTI_ROOM, "multi_person", None, None)
+
+
+@dataclass
+class _OpenAlarm:
+    alarm_id: int
+    trip: Trip | None
+    paused: bool
+
+
+def _trip_key(trip: Trip) -> tuple:
+    """Stable fire-once identity for a trip: room plus rule definition."""
+    rule = trip.rule
+    return (trip.room, rule.condition, rule.time, rule.minutes)
+
+
+def _trip_text(trip: Trip) -> str:
+    rule = trip.rule
+    if rule.condition == "in_room_after":
+        detail = f"in room after {rule.time}"
+    elif rule.condition == "dwell_gt":
+        detail = f"present longer than {rule.minutes} minutes"
+    else:
+        detail = f"still present longer than {rule.minutes} minutes"
+    return f"homealarm: {trip.room} {detail} ({trip.level})"
+
+
+def _dispatch(notifiers: list[Notifier], text: str) -> None:
+    """Send `text` to every notifier; log-and-continue on sender failure.
+
+    Controller ruling: one failing sender must not stop the loop or skip the
+    others, so each send is guarded here instead of using notify.dispatch.
+    """
+    for notifier in notifiers:
+        try:
+            notifier.send(text)
+        except Exception:
+            log.exception("notifier %r failed to send", notifier)
+
+
+class AlarmDaemon:
+    """One poll cycle of the daemon; `poll` is driven by tests with a fake
+    clock and HA double, `run` loops it forever for the live process."""
+
+    def __init__(
+        self,
+        config: Config,
+        ha: HAClient,
+        store: Store,
+        notifiers: list[Notifier],
+        now=datetime.now,
+        api: ApiServer | None = None,
+    ):
+        self.config = config
+        self.ha = ha
+        self.store = store
+        self.notifiers = notifiers
+        self._now = now
+        self.api = api
+        self.tracker = PresenceTracker(config)
+        self.detector = MultiPersonDetector(config)
+        self.engine = RuleEngine(config)
+        # open-alarms bookkeeping: trip key -> alarm row
+        self.open_alarms: dict[tuple, _OpenAlarm] = {}
+        self._last_room: str | None = None
+
+    def poll(self, now: datetime | None = None) -> None:
+        """Run one poll cycle; `now` overrides the clock (tests)."""
+        now = now if now is not None else self._now()
+        ts = now.isoformat()
+        self._maybe_reload_config()
+        states = self.ha.get_states(
+            [sensor.entity_id for sensor in self.config.sensors]
+        )
+        snapshot = self.tracker.update(states, now)
+        multi_person = self.detector.update(snapshot, now)
+        trips = self.engine.evaluate(snapshot, now)
+        self._record_room_changes(snapshot, ts)
+        for trip in trips:
+            self._apply_trip(trip, ts)
+        self._resolve_trips(snapshot, now, ts)
+        self._apply_multi_alarm(now, ts)
+        self.ha.write_back(
+            snapshot,
+            [entry.trip for entry in self.open_alarms.values()
+             if entry.trip is not None],
+        )
+        if self.api is not None:
+            self.api.multi_person = multi_person
+            self.api.paused = self.detector.paused
+
+    def run(self, poll_interval: float = DEFAULT_POLL_INTERVAL) -> None:
+        while True:
+            try:
+                self.poll()
+            except Exception:
+                log.exception("poll failed; continuing")
+            time.sleep(poll_interval)
+
+    # --- internals ---
+
+    def _maybe_reload_config(self) -> None:
+        """Adopt the API server's config after a POST /config swap."""
+        if self.api is not None and self.api.config is not self.config:
+            self._adopt_config(self.api.config)
+
+    def _adopt_config(self, config: Config) -> None:
+        self.config = config
+        self.tracker = PresenceTracker(config)
+        self.detector = MultiPersonDetector(config)
+        self.engine = RuleEngine(config)
+        try:
+            self.notifiers = build_notifiers(config)
+        except ValueError:
+            log.warning("notifier rebuild failed; keeping previous",
+                        exc_info=True)
+        if self.api is not None:
+            self.api.tracker = self.tracker
+
+    def _record_room_changes(self, snapshot, ts: str) -> None:
+        previous, current = self._last_room, snapshot.current_room
+        if previous != current:
+            if previous is not None:
+                self.store.add_event(ts, previous, None, "leave")
+            if current is not None:
+                self.store.add_event(ts, current, None, "enter")
+            self._last_room = current
+
+    def _apply_trip(self, trip: Trip, ts: str) -> None:
+        key = _trip_key(trip)
+        entry = self.open_alarms.get(key)
+        if entry is not None:
+            # already open: fire-once, only keep the paused tag in sync
+            self._sync_paused(entry)
+            return
+        paused = self.detector.paused and not trip.persistent
+        alarm_id = self.store.add_alarm(
+            ts, trip.room, trip.rule.condition, trip.level
+        )
+        if paused:
+            self.store.set_alarm_paused(alarm_id, True)
+        else:
+            _dispatch(self.notifiers, _trip_text(trip))
+        self.open_alarms[key] = _OpenAlarm(alarm_id, trip, paused)
+
+    def _sync_paused(self, entry: _OpenAlarm) -> None:
+        desired = self.detector.paused and not entry.trip.persistent
+        if desired != entry.paused:
+            self.store.set_alarm_paused(entry.alarm_id, desired)
+            entry.paused = desired
+
+    def _resolve_trips(self, snapshot, now: datetime, ts: str) -> None:
+        for key in list(self.open_alarms):
+            entry = self.open_alarms[key]
+            if entry.trip is not None and self.engine.resolve(
+                entry.trip, snapshot, now
+            ):
+                self.store.clear_alarm(ts, entry.alarm_id)
+                del self.open_alarms[key]
+
+    def _apply_multi_alarm(self, now: datetime, ts: str) -> None:
+        due = self.detector.alarm_due(now)
+        entry = self.open_alarms.get(_MULTI_KEY)
+        if due and entry is None:
+            level = self.config.levels[0] if self.config.levels else "normal"
+            alarm_id = self.store.add_alarm(
+                ts, MULTI_ROOM, "multi_person", level
+            )
+            _dispatch(self.notifiers, "homealarm: multiple people home")
+            self.open_alarms[_MULTI_KEY] = _OpenAlarm(alarm_id, None, False)
+        elif not due and entry is not None:
+            self.store.clear_alarm(ts, entry.alarm_id)
+            del self.open_alarms[_MULTI_KEY]
+
+
+def _parse_args(argv: list[str] | None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="python -m homealarm",
+        description="Home alarm daemon: presence tracking, rules, "
+                    "notifications, and the HTTP API.",
+    )
+    parser.add_argument(
+        "--config", default=None,
+        help="config path (default $HOMEALARM_CONFIG or "
+             f"{DEFAULT_CONFIG_PATH})",
+    )
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=8300)
+    parser.add_argument("--db", default=None,
+                        help="SQLite path (default: homealarm.db next to "
+                             "the config file)")
+    parser.add_argument(
+        "--poll-interval", type=float,
+        default=float(os.environ.get("HOMEALARM_POLL_INTERVAL",
+                                     DEFAULT_POLL_INTERVAL)),
+    )
+    return parser.parse_args(argv)
+
+
+def _load_dotenv(path: str = ".env") -> None:
+    """Load KEY=VALUE lines from .env without overriding real env vars."""
+    file = Path(path)
+    if not file.is_file():
+        return
+    for line in file.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, _, value = line.partition("=")
+        os.environ.setdefault(key.strip(), value.strip().strip("'\""))
+
+
+def main(argv: list[str] | None = None) -> int:
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(name)s %(message)s"
+    )
+    args = _parse_args(argv)
+    _load_dotenv()
+    config_path = Path(
+        args.config
+        or os.environ.get("HOMEALARM_CONFIG")
+        or DEFAULT_CONFIG_PATH
+    )
+    config = load_config(config_path)
+    ha = HAClient(
+        os.environ.get("HA_BASE_URL", "http://homeassistant:8123"),
+        os.environ.get("HA_TOKEN", ""),
+    )
+    store = Store(
+        Path(args.db) if args.db else config_path.parent / "homealarm.db"
+    )
+    notifiers = build_notifiers(config)
+    tracker = PresenceTracker(config)
+    api = serve(
+        args.host, args.port,
+        os.environ.get("HOMEALARM_API_TOKEN", DEFAULT_API_TOKEN),
+        store, config, tracker,
+        config_path=config_path, ha=ha,
+    )
+    daemon = AlarmDaemon(config, ha, store, notifiers, api=api)
+    log.info("homealarm daemon serving %s:%s with config %s",
+             args.host, args.port, config_path)
+    daemon.run(args.poll_interval)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

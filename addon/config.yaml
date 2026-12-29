@@ -1,0 +1,11 @@
+name: Home Alarm
+slug: homealarm
+description: Room-by-room presence alarm daemon with rules, multi-person pause, and caregiver notifications
+version: "1.0.0"
+arch:
+  - aarch64
+  - armv7
+  - amd64
+url: https://github.com/example/homealarm
+startup: services
+boot: auto

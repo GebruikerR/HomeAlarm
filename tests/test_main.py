@@ -1,0 +1,212 @@
+"""Smoke tests for the main loop: drive AlarmDaemon.poll with FakeHA and a
+temp config, asserting state/timeline/notify fire, fire-once + silent clear,
+pause semantics, and the API server responding on /state."""
+
+import json
+import urllib.request
+from datetime import datetime
+
+from homealarm.__main__ import AlarmDaemon, _dispatch
+from homealarm.api import serve
+from homealarm.config import load_config
+from homealarm.ha import FakeHA
+from homealarm.notify import RecordingNotifier
+from homealarm.store import Store
+
+CONFIG_YAML = """
+rooms:
+  bedroom: { name: Bedroom }
+  bathroom: { name: Bathroom }
+
+sensors:
+  - entity: binary_sensor.fp2_bedroom
+    room: bedroom
+    count_people: true
+  - entity: binary_sensor.fp2_bathroom
+    room: bathroom
+
+levels: [normal, urgent]
+
+rules:
+  - room: bedroom
+    when: after 09:30
+    level: urgent
+
+multi_person:
+  confirm: 5m
+  back_to_single: 10m
+
+notify:
+  recipients:
+    - { name: Alice, via: telegram }
+"""
+
+BEDROOM = "binary_sensor.fp2_bedroom"
+BATHROOM = "binary_sensor.fp2_bathroom"
+
+PAUSE_CONFIG_YAML = CONFIG_YAML.replace(
+    "rules:\n  - room: bedroom\n    when: after 09:30\n    level: urgent\n",
+    "rules:\n  - room: bedroom\n    when: after 09:30\n    level: urgent\n"
+    "  - room: bedroom\n    when: longer than 1m\n    level: urgent\n"
+    "    persistent: true\n",
+)
+
+
+class FailingNotifier:
+    def __init__(self):
+        self.failed = 0
+
+    def send(self, text):
+        self.failed += 1
+        raise RuntimeError("sender down")
+
+
+def _make_env(tmp_path, config_yaml=CONFIG_YAML):
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(config_yaml, encoding="utf-8")
+    config = load_config(config_path)
+    store = Store(tmp_path / "homealarm.db")
+    ha = FakeHA()
+    notifier = RecordingNotifier()
+    server = serve("127.0.0.1", 0, "tok", store, config, None,
+                   config_path=config_path)
+    daemon = AlarmDaemon(config, ha, store, [notifier], api=server)
+    server.tracker = daemon.tracker
+    return daemon, ha, store, notifier, server
+
+
+def _get_state(server):
+    url = f"http://127.0.0.1:{server.server_address[1]}/state"
+    with urllib.request.urlopen(url, timeout=5) as response:
+        return json.loads(response.read().decode())
+
+
+def test_smoke_loop_state_timeline_notify(tmp_path):
+    daemon, ha, store, notifier, server = _make_env(tmp_path)
+
+    # all sensors offline: the loop runs clean, nothing recorded
+    daemon.poll(datetime(2026, 12, 29, 9, 0))
+    assert store.timeline("2026-12-29") == []
+    assert store.alarms() == []
+    body = _get_state(server)
+    assert body["current_room"] is None
+    assert body["multi_person"] is False and body["paused"] is False
+
+    # bedroom occupied: enter event lands in the timeline, /state follows
+    ha.set_state(BEDROOM, "on")
+    daemon.poll(datetime(2026, 12, 29, 9, 10))
+    events = store.timeline("2026-12-29")
+    assert [(e.room, e.kind) for e in events] == [("bedroom", "enter")]
+    body = _get_state(server)
+    assert body["current_room"] == "bedroom"
+    assert body["occupied_rooms"] == ["bedroom"]
+
+    # rule trips after 09:30: one notification, one open alarm row
+    daemon.poll(datetime(2026, 12, 29, 9, 35))
+    assert len(notifier.sent) == 1
+    assert "bedroom" in notifier.sent[0] and "09:30" in notifier.sent[0]
+    alarms = store.alarms()
+    assert len(alarms) == 1
+    assert alarms[0].room == "bedroom" and alarms[0].cleared_ts is None
+    assert len(_get_state(server)["alarms"]) == 1
+
+    # still tripping: fire-once, no second notification
+    daemon.poll(datetime(2026, 12, 29, 9, 40))
+    assert len(notifier.sent) == 1
+
+    # bedroom resolves into the bathroom: silent clear, room-change events
+    ha.set_state(BEDROOM, "off")
+    ha.set_state(BATHROOM, "on")
+    daemon.poll(datetime(2026, 12, 29, 9, 45))
+    assert len(notifier.sent) == 1
+    alarms = store.alarms()
+    assert len(alarms) == 1 and alarms[0].cleared_ts == \
+        "2026-12-29T09:45:00"
+    kinds = [(e.room, e.kind) for e in store.timeline("2026-12-29")]
+    assert kinds == [("bedroom", "enter"), ("bedroom", "leave"),
+                     ("bathroom", "enter")]
+    body = _get_state(server)
+    assert body["current_room"] == "bathroom"
+    assert body["alarms"] == []
+
+
+def test_pause_records_without_notifying_and_resume_does_not_renotify(tmp_path):
+    daemon, ha, store, notifier, server = _make_env(tmp_path,
+                                                    PAUSE_CONFIG_YAML)
+    ha.set_state(BEDROOM, "on")
+    ha.set_state(BATHROOM, "on")
+
+    # multi-person confirms after 5m: persistent rule fires, non-persistent
+    # trip recorded but not notified
+    daemon.poll(datetime(2026, 12, 29, 9, 0))
+    daemon.poll(datetime(2026, 12, 29, 9, 5))
+    assert daemon.detector.paused is True
+    assert len(notifier.sent) == 1  # the persistent bedroom rule
+    daemon.poll(datetime(2026, 12, 29, 9, 35))
+    assert len(notifier.sent) == 1  # after-09:30 trip recorded, not sent
+    alarms = {a.rule: a for a in store.alarms()}
+    assert alarms["in_room_after"].paused is True
+    assert alarms["in_room_after"].cleared_ts is None
+
+    # back to single after 10m: paused tag clears, no re-notify on resume
+    ha.set_state(BATHROOM, "off")
+    daemon.poll(datetime(2026, 12, 29, 9, 40))
+    daemon.poll(datetime(2026, 12, 29, 9, 50))
+    assert daemon.detector.paused is False
+    assert len(notifier.sent) == 1
+    alarms = {a.rule: a for a in store.alarms()}
+    assert alarms["in_room_after"].paused is False
+    assert alarms["in_room_after"].cleared_ts is None
+
+
+def _post_config(server, body):
+    url = f"http://127.0.0.1:{server.server_address[1]}/config"
+    request = urllib.request.Request(
+        url, data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json",
+                 "Authorization": "Bearer tok"},
+        method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=5) as response:
+        return response.status
+
+
+def test_config_reload_after_post_config(tmp_path):
+    daemon, ha, store, notifier, server = _make_env(tmp_path)
+    status = _post_config(server, {
+        "config_version": store.config_version(),
+        "config": {
+            "rooms": {"bedroom": {"name": "Bedroom"},
+                      "bathroom": {"name": "Bathroom"},
+                      "kitchen": {"name": "Kitchen"}},
+            "sensors": [
+                {"entity": BEDROOM, "room": "bedroom", "zones": [],
+                 "count_people": True},
+                {"entity": BATHROOM, "room": "bathroom", "zones": [],
+                 "count_people": False},
+                {"entity": "binary_sensor.fp2_kitchen", "room": "kitchen",
+                 "zones": [], "count_people": False},
+            ],
+            "levels": ["normal", "urgent"],
+            "rules": [{"room": "bedroom", "when": "after 09:30",
+                       "level": "urgent", "enabled": True,
+                       "persistent": False}],
+            "multi_person": {"confirm": "5m", "back_to_single": "10m"},
+            "notify": {"recipients": [{"name": "Alice", "via": "telegram"}]},
+        },
+    })
+    assert status == 200
+
+    # the loop adopts the swapped config: the new kitchen sensor is tracked
+    ha.set_state("binary_sensor.fp2_kitchen", "on")
+    daemon.poll(datetime(2026, 12, 29, 9, 0))
+    events = store.timeline("2026-12-29")
+    assert [(e.room, e.kind) for e in events] == [("kitchen", "enter")]
+
+
+def test_dispatch_log_and_continue():
+    failing = FailingNotifier()
+    working = RecordingNotifier()
+    _dispatch([failing, working], "text")
+    assert failing.failed == 1
+    assert working.sent == ["text"]
