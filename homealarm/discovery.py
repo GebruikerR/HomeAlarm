@@ -1,0 +1,163 @@
+"""Home Assistant area/entity registry discovery over a minimal websocket.
+
+Stdlib-only RFC6455 client: opens HA's `/api/websocket`, authenticates with
+the Bearer token, and reads the area registry and entity registry into a
+`Discovery`. `resolve_rooms` folds that with the config (and `ignore_rooms`)
+into the rooms dict and the sensor->room map.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import socket
+import struct
+from dataclasses import dataclass
+from urllib.parse import urlsplit
+
+from homealarm.config import Config, Room
+
+_WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+_TIMEOUT_SECONDS = 10.0
+
+
+@dataclass
+class Area:
+    area_id: str
+    name: str
+
+
+@dataclass
+class Discovery:
+    rooms: dict[str, Area]
+    sensor_area: dict[str, str]
+
+
+def discover(ha_base: str, token: str) -> Discovery:
+    """Read HA's area and entity registries over its websocket API."""
+    parts = urlsplit(ha_base)
+    host = parts.hostname or ""
+    port = parts.port or (443 if parts.scheme == "wss" else 80)
+    path = parts.path.rstrip("/") + "/api/websocket"
+
+    sock = socket.create_connection((host, port), timeout=_TIMEOUT_SECONDS)
+    try:
+        sock.sendall(_handshake_request(path, host, port))
+        _read_handshake(sock)
+        _send_text(sock, json.dumps({"type": "auth", "access_token": token}))
+        _await_auth_ok(sock)
+        _send_text(sock, json.dumps({"id": 1, "type": "areas/area_registry/list"}))
+        _send_text(sock, json.dumps({"id": 2, "type": "config/entity_registry/list"}))
+        areas = _read_result(sock, 1)
+        entities = _read_result(sock, 2)
+    finally:
+        sock.close()
+
+    rooms = {a["area_id"]: Area(a["area_id"], a["name"]) for a in areas}
+    sensor_area = {
+        e["entity_id"]: e["area_id"] for e in entities if e.get("area_id")
+    }
+    return Discovery(rooms=rooms, sensor_area=sensor_area)
+
+
+def resolve_rooms(config: Config,
+                  discovery: Discovery) -> tuple[dict[str, Room], dict[str, str]]:
+    """Fold discovery with the config into rooms and a sensor->room map.
+
+    Rooms are sorted by area name and minus `config.ignore_rooms`; the
+    sensor->room map covers only configured sensors whose area is not
+    ignored.
+    """
+    ignored = set(config.ignore_rooms)
+    rooms = {
+        area_id: Room(id=area_id, name=area.name)
+        for area_id, area in sorted(discovery.rooms.items(),
+                                    key=lambda item: item[1].name)
+        if area_id not in ignored
+    }
+    sensor_room: dict[str, str] = {}
+    for sensor in config.sensors:
+        area_id = discovery.sensor_area.get(sensor.entity_id)
+        if area_id and area_id not in ignored and area_id in discovery.rooms:
+            sensor_room[sensor.entity_id] = area_id
+    return rooms, sensor_room
+
+
+def _handshake_request(path: str, host: str, port: int) -> bytes:
+    key = base64.b64encode(os.urandom(16)).decode()
+    return (
+        f"GET {path} HTTP/1.1\r\n"
+        f"Host: {host}:{port}\r\n"
+        "Upgrade: websocket\r\n"
+        "Connection: Upgrade\r\n"
+        f"Sec-WebSocket-Key: {key}\r\n"
+        "Sec-WebSocket-Version: 13\r\n\r\n"
+    ).encode()
+
+
+def _read_handshake(sock: socket.socket) -> None:
+    header = b""
+    while not header.endswith(b"\r\n\r\n"):
+        chunk = sock.recv(1)
+        if not chunk:
+            raise ConnectionError("websocket handshake failed: connection closed")
+        header += chunk
+    if not header.startswith(b"HTTP/1.1 101"):
+        status = header.split(b"\r\n", 1)[0].decode("latin-1")
+        raise ConnectionError(f"websocket handshake rejected: {status}")
+
+
+def _send_text(sock: socket.socket, text: str) -> None:
+    payload = text.encode()
+    mask = os.urandom(4)
+    header = bytearray([0x81])  # FIN + text opcode
+    n = len(payload)
+    if n < 126:
+        header.append(0x80 | n)
+    elif n < 65536:
+        header.append(0x80 | 126)
+        header += struct.pack("!H", n)
+    else:
+        header.append(0x80 | 127)
+        header += struct.pack("!Q", n)
+    header += mask
+    masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+    sock.sendall(bytes(header) + masked)
+
+
+def _recv_exact(sock: socket.socket, n: int) -> bytes:
+    buf = b""
+    while len(buf) < n:
+        chunk = sock.recv(n - len(buf))
+        if not chunk:
+            raise ConnectionError("websocket connection closed")
+        buf += chunk
+    return buf
+
+
+def _read_frame(sock: socket.socket) -> str:
+    """Read one unmasked text frame from the server."""
+    _b0, b1 = _recv_exact(sock, 2)
+    length = b1 & 0x7F
+    if length == 126:
+        length = struct.unpack("!H", _recv_exact(sock, 2))[0]
+    elif length == 127:
+        length = struct.unpack("!Q", _recv_exact(sock, 8))[0]
+    return _recv_exact(sock, length).decode()
+
+
+def _await_auth_ok(sock: socket.socket) -> None:
+    while True:
+        msg = json.loads(_read_frame(sock))
+        if msg.get("type") == "auth_ok":
+            return
+        if msg.get("type") == "auth_invalid":
+            raise ConnectionError("HA rejected the access token")
+
+
+def _read_result(sock: socket.socket, request_id: int) -> list:
+    while True:
+        msg = json.loads(_read_frame(sock))
+        if msg.get("type") == "result" and msg.get("id") == request_id:
+            return msg["result"]
