@@ -7,9 +7,10 @@ from datetime import datetime
 from types import SimpleNamespace
 
 import pytest
+import yaml
 
 from homealarm.api import serve
-from homealarm.config import load_config
+from homealarm.config import Room, load_config
 from homealarm.state import PresenceTracker
 from homealarm.store import Store
 
@@ -65,6 +66,9 @@ def env(tmp_path):
         "127.0.0.1", 0, "tok", store, config, tracker,
         config_path=config_path,
     )
+    # the daemon overwrites api.rooms on each discovery refresh; simulate
+    # one refresh so the discovered rooms match the config's rooms
+    server.rooms = dict(config.rooms)
     yield SimpleNamespace(
         server=server,
         store=store,
@@ -171,8 +175,21 @@ def test_post_rule_unknown_room_rejected(env):
               "config_version": 1},
     )
 
-    assert status == 404
+    assert status == 400
     assert "attic" in body["error"]
+
+
+def test_post_rule_room_not_in_discovered_rooms_rejected(env):
+    # a room the config knows but HA discovery did not return is rejected
+    env.server.rooms = {}
+    status, body = _request(
+        env.base, "/rules", method="POST", token="tok",
+        body={"room": "bathroom", "rule": 0, "fields": {"minutes": 5},
+              "config_version": 1},
+    )
+
+    assert status == 400
+    assert "bathroom" in body["error"]
 
 
 def test_post_rule_unknown_field_rejected(env):
@@ -274,8 +291,44 @@ def test_post_config_replaces_and_persists(env):
     assert list(env.server.config.rooms) == ["kitchen"]
     saved = env.config_path.read_text(encoding="utf-8")
     assert "kitchen" in saved
+    # rooms are discovered, never persisted
+    assert "rooms" not in yaml.safe_load(saved)
     status, body = _request(env.base, "/config")
-    assert body["config"]["rooms"] == {"kitchen": {"name": "Kitchen"}}
+    # GET /config serves the discovered rooms, not the posted ones
+    assert body["config"]["rooms"] == {
+        "bedroom": {"name": "Bedroom"},
+        "bathroom": {"name": "Bathroom"},
+        "living": {"name": "Living room"},
+    }
+
+
+def test_post_config_round_trips_ignore_rooms_and_drops_rooms(env):
+    status, body = _request(
+        env.base, "/config", method="POST", token="tok",
+        body={"config_version": 1, "config": {
+            "rooms": {"bedroom": {"name": "Bedroom"}},
+            "sensors": [],
+            "levels": ["urgent"],
+            "rules": [],
+            "multi_person": {"confirm": "5m", "back_to_single": "10m"},
+            "ignore_rooms": ["guest"],
+        }},
+    )
+
+    assert status == 200
+    saved = yaml.safe_load(env.config_path.read_text(encoding="utf-8"))
+    assert saved["ignore_rooms"] == ["guest"]
+    assert "rooms" not in saved
+    status, body = _request(env.base, "/config")
+    assert body["config"]["ignore_rooms"] == ["guest"]
+
+
+def test_get_config_includes_discovered_rooms(env):
+    env.server.rooms = {"bedroom": Room("bedroom", "Bedroom")}
+    status, body = _request(env.base, "/config")
+
+    assert status == 200
+    assert body["config"]["rooms"] == {"bedroom": {"name": "Bedroom"}}
 
 
 def test_get_sensors_without_ha_lists_configured(env):

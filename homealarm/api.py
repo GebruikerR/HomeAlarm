@@ -11,6 +11,9 @@ The current snapshot comes from `tracker.last_snapshot`; the daemon pushes
 `multi_person` and `paused` onto the server each loop from the detector.
 POST /rules addresses a rule by room plus its 0-based index among that
 room's rules; POST /config replaces the whole config in the friendly form.
+Rooms are discovered from Home Assistant: the daemon assigns `api.rooms`
+on each refresh, GET /config merges them into the config payload, and
+writes persist the config without rooms.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from datetime import datetime
 from urllib.parse import parse_qs, urlsplit
 
-from homealarm.config import Rule, config_from_dict, dump_config
+from homealarm.config import Room, Rule, config_from_dict, dump_config
 
 _CONDITIONS = {"dwell_gt", "present_still_gt", "in_room_after"}
 _RULE_FIELDS = {"condition", "time", "minutes", "severity", "enabled",
@@ -43,6 +46,9 @@ class ApiServer(ThreadingHTTPServer):
         self.tracker = tracker
         self.config_path = config_path
         self.ha = ha
+        # discovered rooms (id -> Room); the daemon overwrites this on each
+        # successful discovery refresh
+        self.rooms: dict[str, Room] = {}
         # pushed by the daemon loop each iteration from the detector
         self.multi_person = False
         self.paused = False
@@ -106,7 +112,13 @@ class ApiServer(ThreadingHTTPServer):
     def config_payload(self) -> dict:
         return {
             "config_version": self.store.config_version(),
-            "config": dump_config(self.config),
+            "config": {
+                **dump_config(self.config),
+                "rooms": {
+                    room_id: {"name": room.name}
+                    for room_id, room in self.rooms.items()
+                },
+            },
         }
 
     def sensors(self) -> dict:
@@ -124,8 +136,8 @@ class ApiServer(ThreadingHTTPServer):
         room = body.get("room")
         index = body.get("rule")
         fields = body.get("fields")
-        if not isinstance(room, str) or room not in self.config.rooms:
-            return 404, {"error": f"unknown room {room!r}"}
+        if not isinstance(room, str) or room not in self.rooms:
+            return 400, {"error": f"unknown room {room!r}"}
         rules = [r for r in self.config.rules if r.room == room]
         if not isinstance(index, int) or not 0 <= index < len(rules):
             return 404, {"error": f"unknown rule index {index!r} for room "
@@ -162,7 +174,10 @@ class ApiServer(ThreadingHTTPServer):
     def _persist_and_bump(self) -> None:
         self.store.bump_config_version()
         if self.config_path is not None:
-            text = yaml.safe_dump(dump_config(self.config), sort_keys=False)
+            dumped = dump_config(self.config)
+            # rooms are discovered from HA, never persisted
+            dumped.pop("rooms", None)
+            text = yaml.safe_dump(dumped, sort_keys=False)
             with open(self.config_path, "w", encoding="utf-8") as handle:
                 handle.write(text)
 
