@@ -344,3 +344,31 @@ def test_timeline_interleaves_alarms(env):
         {"ts": "2026-12-29T09:05:00", "room": "hall", "zone": None,
          "kind": "exit"},
     ]
+
+
+def test_post_rule_invalid_time_rejected(env):
+    status, body = _request(
+        env.base, "/rules", method="POST", token="tok",
+        body={"room": "bedroom", "rule": 0,
+              "fields": {"condition": "in_room_after", "time": "99:99"},
+              "config_version": 1},
+    )
+
+    assert status == 400
+    assert "time" in body["error"]
+    # the rule and the persisted config are untouched
+    assert env.config.rules[0].time == "09:30"
+    assert env.store.config_version() == 1
+    assert "after 09:30" in env.config_path.read_text(encoding="utf-8")
+
+
+def test_post_rule_non_string_time_rejected(env):
+    status, body = _request(
+        env.base, "/rules", method="POST", token="tok",
+        body={"room": "bedroom", "rule": 0,
+              "fields": {"condition": "in_room_after", "time": 5},
+              "config_version": 1},
+    )
+
+    assert status == 400
+    assert "time" in body["error"]

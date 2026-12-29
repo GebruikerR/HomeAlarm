@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import re
 import threading
 import yaml
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -180,8 +181,14 @@ def _apply_fields(rule: Rule, fields: dict, levels: list[str]) -> None:
         raise ValueError(
             f"severity {severity!r} not in levels {levels!r}"
         )
-    if condition == "in_room_after" and time is None:
-        raise ValueError("in_room_after rules need a time")
+    if condition == "in_room_after":
+        # must round-trip through _WHEN_AFTER on the next config load
+        if not isinstance(time, str) or not re.fullmatch(
+            r"([01]\d|2[0-3]):[0-5]\d", time
+        ):
+            raise ValueError(
+                f"in_room_after rules need a time like '09:30', got {time!r}"
+            )
     if condition in {"dwell_gt", "present_still_gt"} and (
         minutes is None or minutes <= 0
     ):
