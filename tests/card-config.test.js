@@ -17,6 +17,64 @@ globalThis.customElements = {
   define: (name, ctor) => definedCards.set(name, ctor),
 };
 globalThis.window = {};
+
+// A slightly larger DOM stub for the editor's render methods: enough of an
+// element (dataset, style, classList, children, textContent) to walk the
+// rendered tree and assert on it.
+class FakeElement {
+  constructor(tag) {
+    this.tagName = String(tag).toUpperCase();
+    this.children = [];
+    this.dataset = {};
+    this.style = {};
+    this.checked = false;
+    this.value = "";
+    this.type = "";
+    this.placeholder = "";
+    this._text = "";
+    this._html = "";
+    this._className = "";
+    this._classes = new Set();
+    this.classList = {
+      add: (c) => this._classes.add(c),
+      remove: (c) => this._classes.delete(c),
+      contains: (c) => this._classes.has(c),
+    };
+  }
+  get className() { return this._className; }
+  set className(v) { this._className = String(v); }
+  get textContent() { return this._text; }
+  set textContent(v) { this._text = String(v); }
+  get innerHTML() { return this._html; }
+  set innerHTML(v) { this._html = String(v); }
+  appendChild(child) { this.children.push(child); return child; }
+}
+globalThis.document = {
+  createElement: (tag) => new FakeElement(tag),
+  createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
+};
+
+function descendants(root) {
+  const out = [];
+  const visit = (el) => {
+    for (const child of el.children || []) { out.push(child); visit(child); }
+  };
+  visit(root);
+  return out;
+}
+
+function makeEditor(form) {
+  const el = Object.create(HomealarmConfig.prototype);
+  el._cardConfig = { api_base: "", token: "" };
+  el._form = form;
+  el._version = 1;
+  el._entities = [];
+  el._error = null;
+  el._errors = [];
+  el._render = () => {};
+  return el;
+}
+
 await import("../card/config-editor.js");
 const HomealarmConfig = definedCards.get("homealarm-config");
 
@@ -75,7 +133,10 @@ test("test_form_roundtrip", () => {
     alarmBetween: ["22:00", "07:00"],
   });
   assert.deepEqual(form.recipients, [{ name: "Alice", via: "telegram" }]);
-  assert.deepEqual(formToConfig(form), CONFIG);
+  assert.deepEqual(form.ignoreRooms, []);
+  // rooms are discovered and never posted back; ignore_rooms round-trips.
+  const { rooms: _rooms, ...expected } = CONFIG;
+  assert.deepEqual(formToConfig(form), { ...expected, ignore_rooms: [] });
 });
 
 test("test_room_slug", () => {
@@ -280,4 +341,153 @@ test("test_post_sends_bearer_token", async () => {
   await el._post("/config", { config_version: 1 });
   assert.equal(seenInit.headers.Authorization, "Bearer tok123");
   globalThis.fetch = undefined;
+});
+
+// --- Task 5: read-only discovered rooms + ignore list ---
+
+function discoveredForm(overrides = {}) {
+  return configToForm({
+    rooms: { garage: { name: "Garage" }, bedroom: { name: "Bedroom" } },
+    sensors: [],
+    levels: ["normal", "urgent"],
+    rules: [],
+    multi_person: { confirm: "5m", back_to_single: "10m" },
+    notify: { recipients: [] },
+    notifiers: [],
+    ignore_rooms: [],
+    ...overrides,
+  });
+}
+
+test("test_discovered_rooms_render_read_only", () => {
+  const el = makeEditor(discoveredForm());
+  const section = el._renderRooms();
+  const actions = descendants(section)
+    .map((e) => e.dataset && e.dataset.action)
+    .filter(Boolean);
+  assert.ok(!actions.includes("add-room"), "no add-room control");
+  assert.ok(!actions.includes("remove-room"), "no remove-room control");
+  const names = descendants(section)
+    .filter((e) => e.className === "name")
+    .map((e) => e.textContent);
+  assert.deepEqual(names, ["Garage", "Bedroom"]);
+  const boxes = descendants(section)
+    .filter((e) => e.dataset && e.dataset.field === "ignore-room");
+  assert.equal(boxes.length, 2);
+  assert.deepEqual(boxes.map((b) => b.dataset.room).sort(),
+    ["bedroom", "garage"]);
+  assert.ok(boxes.every((b) => b.checked === false));
+});
+
+test("test_ignore_checkbox_round_trips_through_ignore_rooms", async () => {
+  const el = makeEditor(discoveredForm({
+    rooms: { garage: { name: "Garage" } },
+  }));
+  const section = el._renderRooms();
+  const box = descendants(section)
+    .find((e) => e.dataset && e.dataset.field === "ignore-room");
+  assert.equal(box.dataset.room, "garage");
+  let posted = null;
+  globalThis.fetch = async (url, init) => {
+    if (init && init.method === "POST") {
+      posted = JSON.parse(init.body);
+      return { status: 200, json: async () => ({ config_version: 2 }) };
+    }
+    return { status: 200, json: async () => ({}) };
+  };
+  box.checked = true;
+  await el._onChange({ target: box });
+  assert.deepEqual(el._form.ignoreRooms, ["garage"]);
+  assert.deepEqual(posted.config.ignore_rooms, ["garage"]);
+  assert.ok(!("rooms" in posted.config), "rooms are never posted back");
+  globalThis.fetch = undefined;
+});
+
+test("test_ignored_area_keeps_checkbox_and_sensor_rows", () => {
+  const el = makeEditor(discoveredForm({
+    rooms: { bedroom: { name: "Bedroom" } },
+    sensors: [{ entity: "binary_sensor.fp2_garage", room: "garage",
+      zones: [], count_people: false }],
+    ignore_rooms: ["garage"],
+  }));
+  const section = el._renderRooms();
+  const boxes = descendants(section)
+    .filter((e) => e.dataset && e.dataset.field === "ignore-room");
+  assert.equal(boxes.length, 2);
+  const garageBox = boxes.find((b) => b.dataset.room === "garage");
+  assert.equal(garageBox.checked, true);
+  // The ignored area renders as its own block named by the area id, and its
+  // sensor stays editable inside it.
+  const blocks = descendants(section)
+    .filter((e) => e.className === "room-tile ignored");
+  assert.equal(blocks.length, 1);
+  assert.equal(blocks[0].dataset.room, "garage");
+  const sensorRows = descendants(blocks[0])
+    .filter((e) => e.className === "sensor-row");
+  assert.equal(sensorRows.length, 1);
+  assert.equal(sensorRows[0].dataset.entity, "binary_sensor.fp2_garage");
+});
+
+test("test_sensor_row_shows_room_read_only_and_stays_editable", () => {
+  const el = makeEditor(discoveredForm({
+    sensors: [{ entity: "binary_sensor.fp2_garage", room: "garage",
+      zones: ["floor"], count_people: true }],
+  }));
+  const row = el._renderSensorRow(el._form.sensors[0]);
+  const roomLabel = descendants(row)
+    .find((e) => e.className === "room");
+  assert.equal(roomLabel.textContent, "Garage");
+  const selects = descendants(row).filter((e) => e.tagName === "SELECT");
+  assert.equal(selects.length, 0, "no room reassignment control");
+  const zones = descendants(row)
+    .find((e) => e.dataset && e.dataset.field === "zones");
+  assert.equal(zones.value, "floor");
+  const count = descendants(row)
+    .find((e) => e.dataset && e.dataset.field === "countPeople");
+  assert.equal(count.checked, true);
+  const remove = descendants(row)
+    .find((e) => e.dataset && e.dataset.action === "remove-sensor");
+  assert.ok(remove, "sensor removal stays");
+});
+
+test("test_sensor_without_room_renders_unassigned", () => {
+  const el = makeEditor(discoveredForm({
+    rooms: {},
+    sensors: [{ entity: "binary_sensor.loose", zones: [],
+      count_people: false }],
+  }));
+  const row = el._renderSensorRow(el._form.sensors[0]);
+  const roomLabel = descendants(row)
+    .find((e) => e.className === "room");
+  assert.equal(roomLabel.textContent, "unassigned");
+});
+
+test("test_add_sensor_gets_no_room", async () => {
+  const el = makeEditor(discoveredForm());
+  const select = { value: "binary_sensor.new" };
+  el.shadowRoot = { querySelector: () => select };
+  const button = { dataset: { action: "add-sensor" } };
+  el._save = async (mutate) => { mutate(el._form); };
+  el._onClick({ target: { closest: () => button } });
+  assert.deepEqual(el._form.sensors, [
+    { entity: "binary_sensor.new", room: null, zones: [],
+      countPeople: false },
+  ]);
+});
+
+test("test_validate_form_tolerates_roomless_and_ignored_sensors", () => {
+  const form = discoveredForm({
+    sensors: [
+      { entity: "binary_sensor.loose", room: null, zones: [],
+        countPeople: false },
+      { entity: "binary_sensor.fp2_garage", room: "garage", zones: [],
+        countPeople: false },
+    ],
+    ignore_rooms: ["garage"],
+  });
+  assert.deepEqual(validateForm(form), []);
+  form.sensors[0].room = "attic";
+  const errors = validateForm(form);
+  assert.equal(errors.length, 1);
+  assert.match(errors[0].message, /unknown room/);
 });

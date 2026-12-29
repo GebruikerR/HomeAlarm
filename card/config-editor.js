@@ -12,7 +12,6 @@ import {
   PLATFORMS,
   configToForm,
   formToConfig,
-  roomSlug,
   validateForm,
 } from "./config-helpers.js";
 
@@ -48,13 +47,17 @@ const STYLE = `
 .room-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 8px; }
 .room-tile { border: 2px solid #d0d0d0; border-radius: 8px; padding: 8px; }
-.room-tile.dragover { border-color: #03a9f4; background: rgba(3, 169, 244, 0.08); }
 .room-tile .head { display: flex; align-items: center; gap: 6px; }
 .room-tile .name { font-weight: 600; font-size: 14px; flex: 1; }
+.room-tile.ignored .name { font-family: monospace; font-size: 13px; }
+.room-tile .head label { display: flex; gap: 3px; align-items: center;
+  font-size: 12px; }
 .sensor-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
   padding: 4px 0; border-top: 1px solid #eee; font-size: 12px; }
 .sensor-row .entity { font-family: monospace; font-size: 11px; flex: 1;
   overflow-wrap: anywhere; }
+.sensor-row .room { font-size: 11px; color: #616161; min-width: 72px; }
+.group-title { font-weight: 600; font-size: 13px; margin: 10px 0 2px; }
 .edit-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
   padding: 5px 0; border-top: 1px solid #eee; font-size: 13px; }
 .edit-row select, .edit-row input[type="text"], .edit-row input[type="number"] {
@@ -122,10 +125,6 @@ class HomealarmConfig extends HTMLElement {
   connectedCallback() {
     this.shadowRoot.addEventListener("click", (event) => this._onClick(event));
     this.shadowRoot.addEventListener("change", (event) => this._onChange(event));
-    this.shadowRoot.addEventListener("dragstart", (event) => this._onDragStart(event));
-    this.shadowRoot.addEventListener("dragover", (event) => this._onDragOver(event));
-    this.shadowRoot.addEventListener("dragleave", (event) => this._onDragLeave(event));
-    this.shadowRoot.addEventListener("drop", (event) => this._onDrop(event));
     this._load();
   }
 
@@ -292,24 +291,14 @@ class HomealarmConfig extends HTMLElement {
     return box;
   }
 
+  // Rooms are discovered from Home Assistant and read-only here: one tile
+  // per discovered room with an ignore checkbox, one block per ignored area
+  // (the payload carries no name for those, so the area id is shown), and a
+  // group for sensors that have no discovered room. Adding a sensor never
+  // assigns a room: the room comes from HA's area registry.
   _renderRooms() {
     const section = this._el("div", "section");
     section.appendChild(this._el("h2", null, "Rooms and sensors"));
-    const form = this._el("div", "add-form");
-    const nameInput = this._el("input");
-    nameInput.type = "text";
-    nameInput.placeholder = "Room name";
-    nameInput.dataset.field = "new-room";
-    const add = this._el("button", "btn");
-    add.type = "button";
-    add.innerHTML = ICON_PLUS;
-    add.appendChild(this._el("span", null, "Add room"));
-    add.dataset.action = "add-room";
-    form.appendChild(nameInput);
-    form.appendChild(add);
-    section.appendChild(form);
-    const roomErrors = this._renderErrors("rooms");
-    if (roomErrors) section.appendChild(roomErrors);
 
     const grid = this._el("div", "room-grid");
     for (const room of this._form.rooms) {
@@ -317,22 +306,59 @@ class HomealarmConfig extends HTMLElement {
     }
     section.appendChild(grid);
 
+    const roomIds = new Set(this._form.rooms.map((room) => room.id));
+    const ignoredIds = (this._form.ignoreRooms || [])
+      .filter((id) => !roomIds.has(id));
+    for (const areaId of ignoredIds) {
+      section.appendChild(this._renderIgnoredArea(areaId));
+    }
+
+    const ignoredSet = new Set(this._form.ignoreRooms || []);
+    const roomless = this._form.sensors.filter((sensor) => !sensor.room
+      || (!roomIds.has(sensor.room) && !ignoredSet.has(sensor.room)));
+    if (roomless.length) {
+      const block = this._el("div");
+      block.appendChild(this._el("div", "group-title", "Sensors without a room"));
+      for (const sensor of roomless) {
+        block.appendChild(this._renderSensorRow(sensor));
+      }
+      section.appendChild(block);
+    }
+
     const available = this._availableEntities();
     if (available.length) {
       const pool = this._el("div", "pool");
       for (const entity of available) {
         const chip = this._el("span", "sensor-chip");
-        chip.draggable = true;
         chip.dataset.entity = entity;
         chip.innerHTML = ICON_GRIP;
         chip.appendChild(this._el("span", null, entity));
         pool.appendChild(chip);
       }
-      const hint = this._el("div", null, "Drag a sensor onto a room, or use "
-        + "the room's dropdown.");
+      section.appendChild(pool);
+      const add = this._el("div", "add-form");
+      const select = this._el("select");
+      select.dataset.field = "new-sensor";
+      const placeholder = this._el("option", null, "add sensor...");
+      placeholder.value = "";
+      select.appendChild(placeholder);
+      for (const entity of available) {
+        const option = this._el("option", null, entity);
+        option.value = entity;
+        select.appendChild(option);
+      }
+      const addBtn = this._el("button", "btn");
+      addBtn.type = "button";
+      addBtn.innerHTML = ICON_PLUS;
+      addBtn.appendChild(this._el("span", null, "Add sensor"));
+      addBtn.dataset.action = "add-sensor";
+      add.appendChild(select);
+      add.appendChild(addBtn);
+      section.appendChild(add);
+      const hint = this._el("div", null, "Sensors take their room from Home "
+        + "Assistant; rooms are read-only here.");
       hint.style.fontSize = "12px";
       hint.style.marginTop = "6px";
-      section.appendChild(pool);
       section.appendChild(hint);
     }
     return section;
@@ -343,46 +369,57 @@ class HomealarmConfig extends HTMLElement {
     tile.dataset.room = room.id;
     const head = this._el("div", "head");
     head.appendChild(this._el("span", "name", room.name));
-    const remove = this._el("button", "btn remove");
-    remove.type = "button";
-    remove.innerHTML = ICON_TRASH;
-    remove.dataset.action = "remove-room";
-    remove.dataset.room = room.id;
-    remove.title = `Remove ${room.name}`;
-    head.appendChild(remove);
+    head.appendChild(this._renderIgnoreCheckbox(room.id,
+      (this._form.ignoreRooms || []).includes(room.id)));
     tile.appendChild(head);
 
     for (const sensor of this._roomSensors(room.id)) {
-      tile.appendChild(this._renderSensorRow(room.id, sensor));
+      tile.appendChild(this._renderSensorRow(sensor));
     }
-
-    const attach = this._el("div", "sensor-row");
-    const select = this._el("select");
-    select.dataset.field = "attach-entity";
-    const placeholder = this._el("option", null, "attach sensor...");
-    placeholder.value = "";
-    select.appendChild(placeholder);
-    for (const entity of this._availableEntities()) {
-      const option = this._el("option", null, entity);
-      option.value = entity;
-      select.appendChild(option);
-    }
-    attach.appendChild(select);
-    const attachBtn = this._el("button", "btn");
-    attachBtn.type = "button";
-    attachBtn.innerHTML = ICON_PLUS;
-    attachBtn.dataset.action = "attach-sensor";
-    attachBtn.dataset.room = room.id;
-    attach.appendChild(attachBtn);
-    tile.appendChild(attach);
     return tile;
   }
 
-  _renderSensorRow(roomId, sensor) {
+  // Ignored areas keep their sensors editable; they are not in the
+  // discovered rooms list, so the block is named by the area id.
+  _renderIgnoredArea(areaId) {
+    const block = this._el("div", "room-tile ignored");
+    block.dataset.room = areaId;
+    const head = this._el("div", "head");
+    head.appendChild(this._el("span", "name", areaId));
+    head.appendChild(this._renderIgnoreCheckbox(areaId, true));
+    block.appendChild(head);
+    for (const sensor of this._roomSensors(areaId)) {
+      block.appendChild(this._renderSensorRow(sensor));
+    }
+    return block;
+  }
+
+  _renderIgnoreCheckbox(areaId, checked) {
+    const box = this._el("input");
+    box.type = "checkbox";
+    box.checked = checked;
+    box.dataset.field = "ignore-room";
+    box.dataset.room = areaId;
+    const label = this._el("label", null);
+    label.appendChild(box);
+    label.appendChild(document.createTextNode("ignore"));
+    return label;
+  }
+
+  // The room a sensor belongs to, read-only: the discovered room's name,
+  // the raw area id when the area is ignored (no name in the payload), or
+  // "unassigned" when HA has no area for the sensor.
+  _roomLabel(sensor) {
+    if (!sensor.room) return "unassigned";
+    const room = this._form.rooms.find((r) => r.id === sensor.room);
+    return room ? room.name : sensor.room;
+  }
+
+  _renderSensorRow(sensor) {
     const row = this._el("div", "sensor-row");
-    row.dataset.room = roomId;
     row.dataset.entity = sensor.entity;
     row.appendChild(this._el("span", "entity", sensor.entity));
+    row.appendChild(this._el("span", "room", this._roomLabel(sensor)));
     const zones = this._el("input");
     zones.type = "text";
     zones.placeholder = "zones";
@@ -402,7 +439,6 @@ class HomealarmConfig extends HTMLElement {
     remove.type = "button";
     remove.innerHTML = ICON_TRASH;
     remove.dataset.action = "remove-sensor";
-    remove.dataset.room = roomId;
     remove.dataset.entity = sensor.entity;
     row.appendChild(remove);
     return row;
@@ -630,16 +666,10 @@ class HomealarmConfig extends HTMLElement {
     const target = event.target.closest("[data-action]");
     if (!target) return;
     const action = target.dataset.action;
-    if (action === "add-room") {
-      this._addRoom();
-    } else if (action === "remove-room") {
-      this._removeRoom(target.dataset.room);
-    } else if (action === "attach-sensor") {
-      const tile = target.closest(".room-tile");
-      const select = tile && tile.querySelector('[data-field="attach-entity"]');
-      if (select && select.value) this._attachSensor(target.dataset.room, select.value);
+    if (action === "add-sensor") {
+      this._addSensor();
     } else if (action === "remove-sensor") {
-      this._removeSensor(target.dataset.room, target.dataset.entity);
+      this._removeSensor(target.dataset.entity);
     } else if (action === "add-rule") {
       this._addRule(target.dataset.room);
     } else if (action === "remove-rule") {
@@ -659,14 +689,21 @@ class HomealarmConfig extends HTMLElement {
     const input = event.target;
     const field = input.dataset.field;
     if (!field) return;
-    if (field === "new-room" || field === "new-level") return;
+    if (field === "new-level") return;
+    if (field === "ignore-room") {
+      const areaId = input.dataset.room;
+      return this._save((form) => {
+        const next = new Set(form.ignoreRooms || []);
+        if (input.checked) next.add(areaId);
+        else next.delete(areaId);
+        form.ignoreRooms = [...next];
+      });
+    }
     const row = input.closest(".edit-row, .mp-row, .sensor-row, .level-row");
     if (field === "zones" || field === "countPeople") {
-      const roomId = row.dataset.room;
       const entity = row.dataset.entity;
       this._save((form) => {
-        const sensor = form.sensors.find((s) => s.entity === entity
-          && s.room === roomId);
+        const sensor = form.sensors.find((s) => s.entity === entity);
         if (!sensor) return;
         if (field === "zones") {
           sensor.zones = input.value.split(",").map((z) => z.trim())
@@ -762,45 +799,21 @@ class HomealarmConfig extends HTMLElement {
     });
   }
 
-  _addRoom() {
-    const input = this.shadowRoot.querySelector('[data-field="new-room"]');
-    const name = input ? input.value.trim() : "";
-    const id = roomSlug(name);
-    if (!id) {
-      this._errors = [{ field: "rooms.new", message: "room name is required" }];
-      this._render();
-      return;
-    }
-    if (this._form.rooms.some((room) => room.id === id)) {
-      this._errors = [{ field: "rooms.new",
-        message: `duplicate room id ${id}` }];
-      this._render();
-      return;
-    }
+  // Adding a sensor never assigns a room: the room comes from HA's area
+  // registry on the next discovery refresh.
+  _addSensor() {
+    const select = this.shadowRoot.querySelector('[data-field="new-sensor"]');
+    const entity = select ? select.value : "";
+    if (!entity) return;
     this._errors = [];
     this._save((form) => {
-      form.rooms.push({ id, name });
+      form.sensors.push({ entity, room: null, zones: [], countPeople: false });
     });
   }
 
-  _removeRoom(roomId) {
+  _removeSensor(entity) {
     this._save((form) => {
-      form.rooms = form.rooms.filter((room) => room.id !== roomId);
-      form.sensors = form.sensors.filter((sensor) => sensor.room !== roomId);
-      form.rules = form.rules.filter((rule) => rule.room !== roomId);
-    });
-  }
-
-  _attachSensor(roomId, entity) {
-    this._save((form) => {
-      form.sensors.push({ entity, room: roomId, zones: [], countPeople: false });
-    });
-  }
-
-  _removeSensor(roomId, entity) {
-    this._save((form) => {
-      form.sensors = form.sensors.filter((sensor) => !(sensor.entity === entity
-        && sensor.room === roomId));
+      form.sensors = form.sensors.filter((sensor) => sensor.entity !== entity);
     });
   }
 
@@ -862,32 +875,6 @@ class HomealarmConfig extends HTMLElement {
     });
   }
 
-  _onDragStart(event) {
-    const chip = event.target.closest(".sensor-chip");
-    if (!chip) return;
-    event.dataTransfer.setData("text/plain", chip.dataset.entity);
-  }
-
-  _onDragOver(event) {
-    const tile = event.target.closest(".room-tile");
-    if (!tile) return;
-    event.preventDefault();
-    tile.classList.add("dragover");
-  }
-
-  _onDragLeave(event) {
-    const tile = event.target.closest(".room-tile");
-    if (tile) tile.classList.remove("dragover");
-  }
-
-  _onDrop(event) {
-    const tile = event.target.closest(".room-tile");
-    if (!tile) return;
-    event.preventDefault();
-    tile.classList.remove("dragover");
-    const entity = event.dataTransfer.getData("text/plain");
-    if (entity) this._attachSensor(tile.dataset.room, entity);
-  }
 }
 
 function levelColor(level, index) {

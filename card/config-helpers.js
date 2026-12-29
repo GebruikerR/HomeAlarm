@@ -111,14 +111,16 @@ export function configToForm(config) {
     multiperson,
     recipients,
     notifiers: (raw.notifiers || []).map((n) => ({ ...n })),
+    ignoreRooms: Array.isArray(raw.ignore_rooms)
+      ? raw.ignore_rooms.slice()
+      : [],
   };
 }
 
 // formToConfig converts the editor's form model back into the daemon's
-// friendly JSON form for POST /config (whole-config replacement).
+// friendly JSON form for POST /config (whole-config replacement). Rooms are
+// discovered from Home Assistant and never posted back; ignore_rooms is.
 export function formToConfig(form) {
-  const rooms = {};
-  for (const room of form.rooms || []) rooms[room.id] = { name: room.name };
   const rules = (form.rules || []).map((rule) => ({
     room: rule.room,
     when: whenString(rule),
@@ -136,10 +138,9 @@ export function formToConfig(form) {
     multiPerson.alarm_between = mp.alarmBetween.slice(0, 2);
   }
   return {
-    rooms,
     sensors: (form.sensors || []).map((s) => ({
       entity: s.entity,
-      room: s.room,
+      ...(s.room ? { room: s.room } : {}),
       zones: (s.zones || []).slice(),
       count_people: Boolean(s.countPeople),
     })),
@@ -153,6 +154,7 @@ export function formToConfig(form) {
       })),
     },
     notifiers: (form.notifiers || []).map((n) => ({ ...n })),
+    ignore_rooms: (form.ignoreRooms || []).slice(),
   };
 }
 
@@ -166,6 +168,7 @@ function isPositiveInt(value) {
 export function validateForm(form) {
   const errors = [];
   const roomIds = new Set();
+  const ignoredRooms = new Set(form.ignoreRooms || []);
   (form.rooms || []).forEach((room, i) => {
     if (!room.id) {
       errors.push({ field: `rooms[${i}]`, message: "room id is required" });
@@ -190,7 +193,10 @@ export function validateForm(form) {
           + "room" });
     }
     seenEntities.add(sensor.entity);
-    if (!roomIds.has(sensor.room)) {
+    // A sensor's room comes from discovery: it is either a discovered room
+    // or an ignored area; a sensor with no room (unassigned in HA) is valid.
+    if (sensor.room && !roomIds.has(sensor.room)
+        && !ignoredRooms.has(sensor.room)) {
       errors.push({ field: `sensors[${i}]`,
         message: `sensor ${sensor.entity} references unknown room `
           + `${sensor.room}` });
