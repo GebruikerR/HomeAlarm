@@ -141,6 +141,7 @@ class AlarmDaemon:
             snapshot,
             [entry.trip for entry in self.open_alarms.values()
              if entry.trip is not None],
+            multi_person=self.detector.paused,
         )
         if self.api is not None:
             self.api.multi_person = multi_person

@@ -77,6 +77,36 @@ test("test_filter_and_format", async (t) => {
       peopleHome({ target_counts: {}, occupied_rooms: ["bedroom", "hall"] }),
       2);
   });
+
+  await t.test("peopleHome falls back to rooms when counts sum to zero", () => {
+    // FP300 reports 0 while two rooms are occupied via FP2s: the banner
+    // must never read "0 people home"
+    assert.equal(
+      peopleHome({ target_counts: { "binary_sensor.fp300_living": 0,
+        "binary_sensor.fp300_kitchen": 0 },
+        occupied_rooms: ["living", "kitchen"] }),
+      2);
+    assert.equal(
+      peopleHome({ target_counts: { "binary_sensor.fp300": 0 },
+        occupied_rooms: ["bedroom"] }),
+      1);
+  });
+});
+
+test("test_add_rule_never_attaches_to_normal", async () => {
+  const el = Object.create(HomealarmCard.prototype);
+  el._cardConfig = { api_base: "", token: "" };
+  el._configVersion = 1;
+  el._configData = { levels: ["normal", "urgent", "attention"], rules: [] };
+  el._render = () => {};
+  el._poll = async () => {};
+  let posted = null;
+  el._post = async (_path, body) => { posted = body; return { status: 200, payload: {} }; };
+  await el._addRule("bedroom");
+  const rule = posted.config.rules[posted.config.rules.length - 1];
+  assert.equal(rule.room, "bedroom");
+  assert.notEqual(rule.level, "normal");
+  assert.equal(rule.level, "urgent");
 });
 
 test("test_write_error_survives_poll", async () => {

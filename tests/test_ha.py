@@ -79,7 +79,7 @@ def test_write_back_posts_entities(monkeypatch):
 
     monkeypatch.setattr("homealarm.ha.urlopen", fake_urlopen)
     client = HAClient("http://ha.local:8123/", "token123")
-    client.write_back(_snapshot(), [_trip()])
+    client.write_back(_snapshot(), [_trip()], multi_person=False)
 
     urls = [url for url, _ in posted]
     assert urls == [
@@ -107,9 +107,29 @@ def test_write_back_multi_person_on(monkeypatch):
 
     monkeypatch.setattr("homealarm.ha.urlopen", fake_urlopen)
     client = HAClient("http://ha.local:8123", "token123")
-    client.write_back(_snapshot(occupied=(), multi=True), [])
+    client.write_back(_snapshot(occupied=(), multi=True), [],
+                      multi_person=True)
     assert posted[0][1]["attributes"]["multi_person"] is True
     assert posted[1][1]["state"] == "on"
+
+
+def test_write_back_uses_passed_multi_person_not_snapshot(monkeypatch):
+    posted = []
+
+    def fake_urlopen(request, timeout=None):
+        posted.append(
+            (request.full_url, json.loads(request.data.decode("utf-8")))
+        )
+        return _FakeResponse({})
+
+    monkeypatch.setattr("homealarm.ha.urlopen", fake_urlopen)
+    client = HAClient("http://ha.local:8123", "token123")
+    # two rooms occupied in the snapshot, but the detector has not confirmed:
+    # the debounced False must win so the entities do not flip early
+    client.write_back(_snapshot(occupied=("bedroom", "living")), [],
+                      multi_person=False)
+    assert posted[0][1]["attributes"]["multi_person"] is False
+    assert posted[1][1]["state"] == "off"
 
 
 def test_fake_ha_get_states_and_write_back():
@@ -119,6 +139,17 @@ def test_fake_ha_get_states_and_write_back():
         "binary_sensor.fp2_bedroom": True,
         "nope": False,
     }
-    fake.write_back(_snapshot(), [_trip()])
+    fake.write_back(_snapshot(), [_trip()], multi_person=False)
     assert fake.posted["sensor.homealarm"]["attributes"]["current_room"] == "bedroom"
     assert fake.posted["binary_sensor.homealarm_multi_person"]["state"] == "off"
+
+
+def test_fake_ha_write_back_uses_passed_multi_person():
+    fake = FakeHA()
+    fake.write_back(_snapshot(occupied=("bedroom", "living")), [],
+                    multi_person=False)
+    assert fake.posted["sensor.homealarm"]["attributes"]["multi_person"] is False
+    assert fake.posted["binary_sensor.homealarm_multi_person"]["state"] == "off"
+    fake.write_back(_snapshot(), [], multi_person=True)
+    assert fake.posted["sensor.homealarm"]["attributes"]["multi_person"] is True
+    assert fake.posted["binary_sensor.homealarm_multi_person"]["state"] == "on"

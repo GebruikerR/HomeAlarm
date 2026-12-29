@@ -23,10 +23,15 @@ export function filterEvents(events, filters) {
 
 // peopleHome counts the people at home for the multi-person banner: the
 // sum of FP300 target counts when the daemon reports any, otherwise the
-// number of occupied rooms (multi-person implies >= 2).
+// number of occupied rooms (multi-person implies >= 2). A zero sum (every
+// count sensor reporting 0 while rooms are occupied via FP2s) falls back
+// to the occupied-room count so the banner never reads "0 people home".
 export function peopleHome(state) {
   const counts = Object.values(state.target_counts || {});
-  if (counts.length) return counts.reduce((sum, count) => sum + count, 0);
+  if (counts.length) {
+    const sum = counts.reduce((sum, count) => sum + count, 0);
+    return sum > 0 ? sum : state.occupied_rooms.length;
+  }
   return state.occupied_rooms.length;
 }
 

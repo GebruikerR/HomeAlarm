@@ -806,12 +806,17 @@ class HomealarmConfig extends HTMLElement {
 
   _addRule(roomId) {
     this._save((form) => {
+      const levels = form.levels || [];
+      // New rules never attach to "normal": take the first non-normal
+      // level, falling back to the last configured level.
+      const level = levels.find((l) => l !== "normal") ??
+        levels[levels.length - 1] ?? "normal";
       form.rules.push({
         room: roomId,
         condition: "dwell_gt",
         time: null,
         minutes: 30,
-        level: form.levels[0] || "normal",
+        level,
         persistent: false,
         enabled: true,
       });

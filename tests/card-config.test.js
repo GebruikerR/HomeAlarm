@@ -168,6 +168,24 @@ test("test_validate_form", async (t) => {
   });
 });
 
+test("test_add_rule_never_attaches_to_normal", async () => {
+  const el = Object.create(HomealarmConfig.prototype);
+  el._cardConfig = { api_base: "", token: "" };
+  el._form = validForm();
+  el._version = 1;
+  el._entities = [];
+  el._error = null;
+  el._errors = [];
+  el._render = () => {};
+  // _addRule only needs _save; stub it to apply the mutation in place
+  el._save = async (mutate) => { mutate(el._form); };
+  await el._addRule("bedroom");
+  const rule = el._form.rules[el._form.rules.length - 1];
+  assert.equal(rule.room, "bedroom");
+  assert.notEqual(rule.level, "normal");
+  assert.equal(rule.level, "urgent");
+});
+
 test("test_save_409_refetch_and_retry_once", async () => {
   const el = Object.create(HomealarmConfig.prototype);
   el._cardConfig = { api_base: "", token: "" };

@@ -39,12 +39,14 @@ class HAClient:
         """Return every entity_id HA reports from /api/states."""
         return [item["entity_id"] for item in self._get_json(STATES_URL)]
 
-    def write_back(self, snapshot: Snapshot, alarms: list) -> None:
-        """Post the snapshot and alarm summary to the dedicated HA entities."""
-        multi_person = (
-            len(snapshot.occupied_rooms) >= 2
-            or any(count >= 2 for count in snapshot.target_counts.values())
-        )
+    def write_back(self, snapshot: Snapshot, alarms: list,
+                   multi_person: bool) -> None:
+        """Post the snapshot and alarm summary to the dedicated HA entities.
+
+        multi_person is the detector's debounced value, not recomputed from
+        the snapshot, so the HA entities never disagree with the API during
+        the confirm window.
+        """
         attributes = {
             "current_room": snapshot.current_room,
             "occupied_rooms": sorted(snapshot.occupied_rooms),
@@ -100,11 +102,8 @@ class FakeHA:
     def get_entities(self) -> list[str]:
         return list(self._states)
 
-    def write_back(self, snapshot: Snapshot, alarms: list) -> None:
-        multi_person = (
-            len(snapshot.occupied_rooms) >= 2
-            or any(count >= 2 for count in snapshot.target_counts.values())
-        )
+    def write_back(self, snapshot: Snapshot, alarms: list,
+                   multi_person: bool) -> None:
         self.posted[SUMMARY_ENTITY] = {
             "state": "ok",
             "attributes": {

@@ -273,11 +273,15 @@ class HomealarmCard extends HTMLElement {
 
   _addRule(room) {
     const levels = this._configData.levels || ["normal"];
+    // New rules never attach to "normal": take the first non-normal level,
+    // falling back to the last configured level.
+    const level = levels.find((l) => l !== "normal") ??
+      levels[levels.length - 1];
     return this._saveConfig((config) => {
       config.rules.push({
         room,
         when: "longer than 30m",
-        level: levels[0],
+        level,
         enabled: true,
         persistent: false,
       });

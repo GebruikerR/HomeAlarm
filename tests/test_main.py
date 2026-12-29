@@ -159,6 +159,29 @@ def test_pause_records_without_notifying_and_resume_does_not_renotify(tmp_path):
     assert alarms["in_room_after"].cleared_ts is None
 
 
+def test_write_back_follows_debounced_multi_person(tmp_path):
+    daemon, ha, store, notifier, server = _make_env(tmp_path)
+    ha.set_state(BEDROOM, "on")
+    ha.set_state(BATHROOM, "on")
+
+    # inside the 5m confirm window the snapshot shows two rooms occupied,
+    # but the debounced value is still False: the HA entities must not flip
+    daemon.poll(datetime(2026, 12, 29, 9, 0))
+    daemon.poll(datetime(2026, 12, 29, 9, 3))
+    assert daemon.detector.paused is False
+    assert ha.posted["binary_sensor.homealarm_multi_person"]["state"] == "off"
+    assert ha.posted["sensor.homealarm"]["attributes"]["multi_person"] is False
+
+    # after the confirm window the debounced value flips and the entities
+    # follow, agreeing with /state
+    daemon.poll(datetime(2026, 12, 29, 9, 5))
+    assert daemon.detector.paused is True
+    assert ha.posted["binary_sensor.homealarm_multi_person"]["state"] == "on"
+    assert ha.posted["sensor.homealarm"]["attributes"]["multi_person"] is True
+    body = _get_state(server)
+    assert body["multi_person"] is True
+
+
 def _post_config(server, body):
     url = f"http://127.0.0.1:{server.server_address[1]}/config"
     request = urllib.request.Request(
