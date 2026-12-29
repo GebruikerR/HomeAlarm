@@ -7,7 +7,7 @@
 // config_version is answered with 409: the card refetches /config and
 // retries the edit once, then reverts to the server state.
 
-import { filterEvents, formatDuration, formatSince } from "./helpers.js";
+import { filterEvents, formatDuration, formatSince, peopleHome } from "./helpers.js";
 
 const WHEN_AFTER = /^after (\d{2}:\d{2})$/;
 const WHEN_LONGER = /^longer than (\d+)m$/;
@@ -133,7 +133,8 @@ class HomealarmCard extends HTMLElement {
   constructor() {
     super();
     this.attachShadow({ mode: "open" });
-    this._cardConfig = { api_base: "", refresh: 10, show_filters: true };
+    this._cardConfig = { api_base: "", refresh: 10, show_filters: true,
+      token: "" };
     this._state = null;
     this._configData = null;
     this._timeline = [];
@@ -149,6 +150,7 @@ class HomealarmCard extends HTMLElement {
       api_base: config.api_base || "",
       refresh: Number(config.refresh) > 0 ? Number(config.refresh) : 10,
       show_filters: config.show_filters !== false,
+      token: config.token || "",
     };
     if (this.isConnected) this._start();
   }
@@ -207,9 +209,13 @@ class HomealarmCard extends HTMLElement {
   }
 
   async _post(path, body) {
+    const headers = { "Content-Type": "application/json" };
+    if (this._cardConfig.token) {
+      headers.Authorization = `Bearer ${this._cardConfig.token}`;
+    }
     const res = await fetch(this._url(path), {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers,
       body: JSON.stringify(body),
     });
     let payload = {};
@@ -223,20 +229,25 @@ class HomealarmCard extends HTMLElement {
 
   // Write with 409 handling: refetch /config and retry the write once with
   // the fresh config_version; on the second 409 revert to the server state.
+  // Write errors are assigned after the refetch poll so the poll's success
+  // path cannot wipe them before they are rendered.
   async _write(path, makeBody, retry = false) {
     const { status, payload } = await this._post(path, makeBody());
     if (status === 409) {
       if (retry) {
-        this._error = "edit rejected: config changed again";
         await this._poll();
+        this._error = "edit rejected: config changed again";
+        this._render();
         return;
       }
       await this._poll();
       return this._write(path, makeBody, true);
     }
     if (status !== 200) {
-      this._error = payload.error || `write failed (${status})`;
+      const message = payload.error || `write failed (${status})`;
       await this._poll();
+      this._error = message;
+      this._render();
       return;
     }
     this._error = null;
@@ -363,6 +374,12 @@ class HomealarmCard extends HTMLElement {
 
   _render() {
     const root = this.shadowRoot;
+    // Preserve an in-progress rule edit: never rebuild while a rule input
+    // has focus (change fires on blur, so the typed value would be lost).
+    const active = root.activeElement;
+    if (active && active.closest && active.closest(".rule-row")) return;
+    const previousTimeline = root.querySelector(".timeline");
+    const scrollTop = previousTimeline ? previousTimeline.scrollTop : 0;
     root.innerHTML = "";
     const style = document.createElement("style");
     style.textContent = STYLE;
@@ -380,7 +397,7 @@ class HomealarmCard extends HTMLElement {
       const banner = this._el("div", "banner");
       banner.innerHTML = ICON_BANNER;
       banner.appendChild(this._el("span", null,
-        `${this._state.occupied_rooms.length} people home — alarms paused`));
+        `${peopleHome(this._state)} people home — alarms paused`));
       card.appendChild(banner);
     }
     card.appendChild(this._renderNowLine());
@@ -389,6 +406,8 @@ class HomealarmCard extends HTMLElement {
     layout.appendChild(this._renderTimelinePane());
     card.appendChild(layout);
     root.appendChild(card);
+    const timeline = root.querySelector(".timeline");
+    if (timeline) timeline.scrollTop = scrollTop;
     this._tickDwell();
   }
 

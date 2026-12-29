@@ -21,6 +21,15 @@ export function filterEvents(events, filters) {
   });
 }
 
+// peopleHome counts the people at home for the multi-person banner: the
+// sum of FP300 target counts when the daemon reports any, otherwise the
+// number of occupied rooms (multi-person implies >= 2).
+export function peopleHome(state) {
+  const counts = Object.values(state.target_counts || {});
+  if (counts.length) return counts.reduce((sum, count) => sum + count, 0);
+  return state.occupied_rooms.length;
+}
+
 // formatDuration renders a millisecond span as whole minutes, e.g. "62m".
 export function formatDuration(ms) {
   const minutes = Math.floor(Math.max(0, ms) / 60_000);

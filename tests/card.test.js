@@ -1,7 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { filterEvents, formatDuration, formatSince } from "../card/helpers.js";
+import { filterEvents, formatDuration, formatSince, peopleHome } from "../card/helpers.js";
+
+// Minimal DOM stubs so the card module can be imported under node --test.
+globalThis.HTMLElement = class {};
+const definedCards = new Map();
+globalThis.customElements = {
+  get: (name) => definedCards.get(name),
+  define: (name, ctor) => definedCards.set(name, ctor),
+};
+globalThis.window = {};
+await import("../card/homealarm-card.js");
+const HomealarmCard = definedCards.get("homealarm-card");
 
 const events = [
   { ts: "2026-12-29T08:00:00", room: "bedroom", zone: null, kind: "enter" },
@@ -56,4 +67,50 @@ test("test_filter_and_format", async (t) => {
     assert.equal(formatSince("2026-12-29T08:05:00", now), "08:05");
     assert.equal(formatSince("2026-12-28T23:30:00", now), "12-28 23:30");
   });
+
+  await t.test("peopleHome sums target counts, else counts rooms", () => {
+    assert.equal(
+      peopleHome({ target_counts: { "binary_sensor.fp300": 2 },
+        occupied_rooms: ["living"] }),
+      2);
+    assert.equal(
+      peopleHome({ target_counts: {}, occupied_rooms: ["bedroom", "hall"] }),
+      2);
+  });
+});
+
+test("test_write_error_survives_poll", async () => {
+  const el = Object.create(HomealarmCard.prototype);
+  el._cardConfig = { api_base: "", token: "" };
+  el._configVersion = 1;
+  el._render = () => {};
+  el._poll = async () => { el._error = null; };
+  let posts = 0;
+  el._post = async () => { posts += 1; return { status: 409, payload: {} }; };
+  await el._write("/rules", () => ({}));
+  assert.equal(posts, 2);
+  assert.equal(el._error, "edit rejected: config changed again");
+
+  posts = 0;
+  el._post = async () => {
+    posts += 1;
+    return { status: 400, payload: { error: "bad fields" } };
+  };
+  await el._write("/rules", () => ({}));
+  assert.equal(posts, 1);
+  assert.equal(el._error, "bad fields");
+});
+
+test("test_post_sends_bearer_token", async () => {
+  let seenInit = null;
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    seenInit = init;
+    return { status: 200, json: async () => ({}) };
+  };
+  const el = Object.create(HomealarmCard.prototype);
+  el._cardConfig = { api_base: "", token: "tok123" };
+  await el._post("/rules", { room: "kitchen" });
+  assert.equal(seenInit.headers.Authorization, "Bearer tok123");
+  globalThis.fetch = realFetch;
 });
