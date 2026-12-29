@@ -1,0 +1,151 @@
+"""Config schema and loader for the home alarm daemon.
+
+The friendly YAML form (see config.example.yaml) is the background storage
+format; the visual editor (Task 11) is the validated writer. This module maps
+that friendly form onto the internal dataclasses and validates it.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from pathlib import Path
+
+import yaml
+
+_WHEN_AFTER = re.compile(r"^after (\d{2}:\d{2})$")
+_WHEN_LONGER = re.compile(r"^longer than (\d+)m$")
+_WHEN_STILL = re.compile(r"^still for longer than (\d+)m$")
+_MINUTES = re.compile(r"^(\d+)m$")
+
+
+@dataclass
+class Room:
+    id: str
+    name: str
+
+
+@dataclass
+class Sensor:
+    entity_id: str
+    room: str
+    zones: list[str] = field(default_factory=list)
+    multi_person: bool = False
+
+
+@dataclass
+class Rule:
+    room: str
+    condition: str  # one of dwell_gt, present_still_gt, in_room_after
+    time: str | None  # "HH:MM" for in_room_after
+    minutes: int | None  # threshold for dwell_gt / present_still_gt
+    severity: str
+    enabled: bool = True
+    persistent: bool = False
+
+
+@dataclass
+class MultiPersonConfig:
+    confirm_minutes: int
+    single_confirm_minutes: int
+    alarm_after_minutes: int | None = None
+    alarm_hours: tuple[str, str] | None = None
+
+
+@dataclass
+class Config:
+    rooms: dict[str, Room]
+    sensors: list[Sensor]
+    rules: list[Rule]
+    levels: list[str]
+    multiperson: MultiPersonConfig
+    notifiers: list[dict]
+    recipients: list[dict]
+
+
+def _parse_when(when: str) -> tuple[str, str | None, int | None]:
+    """Map a friendly `when:` string to (condition, time, minutes)."""
+    if m := _WHEN_AFTER.match(when):
+        return "in_room_after", m.group(1), None
+    if m := _WHEN_LONGER.match(when):
+        return "dwell_gt", None, int(m.group(1))
+    if m := _WHEN_STILL.match(when):
+        return "present_still_gt", None, int(m.group(1))
+    raise ValueError(f"unrecognized rule 'when' value: {when!r}")
+
+
+def _parse_minutes(value: str) -> int:
+    if m := _MINUTES.match(str(value)):
+        return int(m.group(1))
+    raise ValueError(f"expected duration like '5m', got {value!r}")
+
+
+def load_config(path: str | Path) -> Config:
+    """Parse and validate the friendly YAML config at `path`."""
+    raw = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
+
+    rooms = {
+        room_id: Room(id=room_id, name=spec["name"])
+        for room_id, spec in (raw.get("rooms") or {}).items()
+    }
+
+    sensors = []
+    for entry in raw.get("sensors") or []:
+        if entry["room"] not in rooms:
+            raise ValueError(
+                f"sensor {entry['entity']!r} references unknown room "
+                f"{entry['room']!r}"
+            )
+        sensors.append(
+            Sensor(
+                entity_id=entry["entity"],
+                room=entry["room"],
+                zones=list(entry.get("zones") or []),
+                multi_person=bool(entry.get("count_people", False)),
+            )
+        )
+
+    levels = list(raw.get("levels") or [])
+
+    rules = []
+    for entry in raw.get("rules") or []:
+        condition, time, minutes = _parse_when(entry["when"])
+        severity = entry["level"]
+        if severity not in levels:
+            raise ValueError(
+                f"rule severity {severity!r} not in levels {levels!r}"
+            )
+        rules.append(
+            Rule(
+                room=entry["room"],
+                condition=condition,
+                time=time,
+                minutes=minutes,
+                severity=severity,
+                enabled=bool(entry.get("enabled", True)),
+                persistent=bool(entry.get("persistent", False)),
+            )
+        )
+
+    mp = raw.get("multi_person") or {}
+    multiperson = MultiPersonConfig(
+        confirm_minutes=_parse_minutes(mp.get("confirm", "5m")),
+        single_confirm_minutes=_parse_minutes(mp.get("back_to_single", "10m")),
+        alarm_after_minutes=(
+            _parse_minutes(mp["alarm_after"]) if mp.get("alarm_after") else None
+        ),
+        alarm_hours=(
+            tuple(mp["alarm_between"]) if mp.get("alarm_between") else None
+        ),
+    )
+
+    notify = raw.get("notify") or {}
+    return Config(
+        rooms=rooms,
+        sensors=sensors,
+        rules=rules,
+        levels=levels,
+        multiperson=multiperson,
+        notifiers=list(raw.get("notifiers") or []),
+        recipients=list(notify.get("recipients") or []),
+    )
