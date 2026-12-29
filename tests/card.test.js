@@ -11,8 +11,76 @@ globalThis.customElements = {
   define: (name, ctor) => definedCards.set(name, ctor),
 };
 globalThis.window = {};
+
+// A larger DOM stub for the render tests: enough of an element (dataset,
+// style, classList, children, textContent, innerHTML) to render the card
+// and walk the rendered tree.
+class FakeElement {
+  constructor(tag) {
+    this.tagName = String(tag).toUpperCase();
+    this.children = [];
+    this.dataset = {};
+    this.style = {};
+    this.checked = false;
+    this.value = "";
+    this.type = "";
+    this.placeholder = "";
+    this._text = "";
+    this._html = "";
+    this._className = "";
+    this._classes = new Set();
+    this.classList = {
+      add: (c) => this._classes.add(c),
+      remove: (c) => this._classes.delete(c),
+      contains: (c) => this._classes.has(c),
+    };
+  }
+  get className() { return this._className; }
+  set className(v) {
+    this._className = String(v);
+    // real DOM keeps classList in sync with className
+    this._classes = new Set(String(v).split(/\s+/).filter(Boolean));
+  }
+  get textContent() { return this._text; }
+  set textContent(v) { this._text = String(v); }
+  get innerHTML() { return this._html; }
+  set innerHTML(v) { this._html = String(v); }
+  appendChild(child) { this.children.push(child); return child; }
+  querySelector() { return null; }
+  querySelectorAll() { return []; }
+}
+globalThis.document = {
+  createElement: (tag) => new FakeElement(tag),
+  createTextNode: (text) => ({ nodeType: 3, textContent: String(text) }),
+};
+
 await import("../card/homealarm-card.js");
 const HomealarmCard = definedCards.get("homealarm-card");
+
+function descendants(root) {
+  const out = [];
+  const visit = (el) => {
+    for (const child of el.children || []) { out.push(child); visit(child); }
+  };
+  visit(root);
+  return out;
+}
+
+function makeCard(configData, state) {
+  const el = Object.create(HomealarmCard.prototype);
+  el._cardConfig = { api_base: "", refresh: 10, show_filters: false,
+    token: "" };
+  el._state = state;
+  el._configData = configData;
+  el._timeline = [];
+  el._expandedRoom = null;
+  el._filters = { rooms: [], severities: [], alarmsOnly: false };
+  el._error = null;
+  el._configVersion = 1;
+  el._timers = [];
+  el.shadowRoot = new FakeElement("div");
+  return el;
+}
 
 const events = [
   { ts: "2026-12-29T08:00:00", room: "bedroom", zone: null, kind: "enter" },
@@ -129,6 +197,60 @@ test("test_write_error_survives_poll", async () => {
   await el._write("/rules", () => ({}));
   assert.equal(posts, 1);
   assert.equal(el._error, "bad fields");
+});
+
+test("test_card_renders_sensor_rooms_from_discovery_payload", () => {
+  // GET /config attaches the discovered room to each sensor; the card must
+  // render those sensors inside their room tile (presence status, zones)
+  // instead of the disabled "no sensor" tile.
+  const configData = {
+    rooms: {
+      bedroom: { name: "Bedroom" },
+      kitchen: { name: "Kitchen" },
+    },
+    sensors: [
+      { entity: "binary_sensor.fp2_bedroom", room: "bedroom",
+        zones: ["bed"], count_people: true },
+      { entity: "binary_sensor.fp2_kitchen", room: null,
+        zones: [], count_people: false },
+    ],
+    rules: [],
+    levels: ["normal", "urgent"],
+    sensor_room: { "binary_sensor.fp2_bedroom": "bedroom" },
+  };
+  const state = {
+    current_room: null,
+    since: null,
+    room_last_seen: {},
+    occupied_rooms: ["bedroom"],
+    target_counts: {},
+    multi_person: false,
+    paused: false,
+    alarms: [],
+    config_version: 1,
+  };
+  const el = makeCard(configData, state);
+  el._render();
+  const tiles = descendants(el.shadowRoot)
+    .filter((e) => e.tagName === "BUTTON" && e.className === "tile");
+  assert.equal(tiles.length, 2);
+  const bedroom = tiles.find((t) => t.dataset.room === "bedroom");
+  const kitchen = tiles.find((t) => t.dataset.room === "kitchen");
+  // The bedroom sensor resolves through the payload's `room` field: the
+  // tile keeps presence status and its zone chip, and is not disabled.
+  assert.ok(!bedroom.classList.contains("disabled"));
+  assert.ok(!bedroom.classList.contains("muted"), "occupied room stays lit");
+  const status = descendants(bedroom)
+    .find((e) => e.className === "status");
+  assert.equal(status.textContent, "never seen");
+  const zoneChips = descendants(bedroom)
+    .filter((e) => e.className.startsWith("chip"));
+  assert.deepEqual(zoneChips.map((c) => c.textContent), ["bed"]);
+  // A sensor without a discovered room leaves its room tile "no sensor".
+  assert.ok(kitchen.classList.contains("disabled"));
+  const kitchenStatus = descendants(kitchen)
+    .find((e) => e.className === "status");
+  assert.equal(kitchenStatus.textContent, "no sensor");
 });
 
 test("test_post_sends_bearer_token", async () => {

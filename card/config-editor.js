@@ -462,31 +462,57 @@ class HomealarmConfig extends HTMLElement {
     const ruleErrors = this._renderErrors("rules");
     if (ruleErrors) section.appendChild(ruleErrors);
     for (const room of this._form.rooms) {
-      const block = this._el("div");
-      const title = this._el("div", null, room.name);
-      title.style.fontWeight = "600";
-      title.style.fontSize = "13px";
-      title.style.marginTop = "8px";
-      block.appendChild(title);
-      const rules = this._roomRules(room.id);
-      if (!rules.length) {
-        block.appendChild(this._el("div", null, "No rules."))
-          .style.fontSize = "12px";
+      section.appendChild(this._renderRuleBlock(room.id, room.name));
+    }
+    // Ignored areas keep their rules editable: the daemon keeps firing
+    // them, so they render as their own block named by the area id.
+    const roomIds = new Set(this._form.rooms.map((room) => room.id));
+    const ignoredIds = (this._form.ignoreRooms || [])
+      .filter((id) => !roomIds.has(id));
+    for (const areaId of ignoredIds) {
+      if (this._roomRules(areaId).length) {
+        section.appendChild(this._renderRuleBlock(areaId, areaId));
       }
-      rules.forEach((rule, index) => {
-        block.appendChild(this._renderRuleRow(room.id, index, rule));
-      });
-      const add = this._el("button", "btn");
-      add.type = "button";
-      add.innerHTML = ICON_PLUS;
-      add.appendChild(this._el("span", null, "Add rule"));
-      add.dataset.action = "add-rule";
-      add.dataset.room = room.id;
-      add.style.marginTop = "4px";
-      block.appendChild(add);
-      section.appendChild(block);
+    }
+    // Rules whose room is neither discovered nor ignored (e.g. a deleted
+    // HA area) render in their own block so they stay visible and removable
+    // instead of silently blocking every write.
+    const ignoredSet = new Set(this._form.ignoreRooms || []);
+    const orphanRooms = [...new Set(this._form.rules.map((rule) => rule.room))]
+      .filter((roomId) => !roomIds.has(roomId) && !ignoredSet.has(roomId));
+    for (const roomId of orphanRooms) {
+      section.appendChild(this._renderRuleBlock(roomId, roomId));
     }
     return section;
+  }
+
+  // One rule block: title, the room's rule rows, and an Add rule button.
+  // `title` is the room name for discovered rooms and the raw room id for
+  // ignored or unknown rooms (the payload carries no name for those).
+  _renderRuleBlock(roomId, title) {
+    const block = this._el("div");
+    const titleEl = this._el("div", null, title);
+    titleEl.style.fontWeight = "600";
+    titleEl.style.fontSize = "13px";
+    titleEl.style.marginTop = "8px";
+    block.appendChild(titleEl);
+    const rules = this._roomRules(roomId);
+    if (!rules.length) {
+      block.appendChild(this._el("div", null, "No rules."))
+        .style.fontSize = "12px";
+    }
+    rules.forEach((rule, index) => {
+      block.appendChild(this._renderRuleRow(roomId, index, rule));
+    });
+    const add = this._el("button", "btn");
+    add.type = "button";
+    add.innerHTML = ICON_PLUS;
+    add.appendChild(this._el("span", null, "Add rule"));
+    add.dataset.action = "add-rule";
+    add.dataset.room = roomId;
+    add.style.marginTop = "4px";
+    block.appendChild(add);
+    return block;
   }
 
   _renderRuleRow(roomId, index, rule) {

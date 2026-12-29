@@ -12,9 +12,9 @@ of the config file and adopts changes on its next poll without a restart.
    HA area the sensor is assigned to: assign the sensor to its area in HA
    (Settings > Devices & Services > Areas) and it appears in that room.
 2. In the visual editor (`homealarm-config` card), the room tiles are
-   filled from discovery; add the sensor to the config (drag it from the
-   entity pool, which is filled from `GET /sensors`), or edit the config
-   YAML directly:
+   filled from discovery; add the sensor to the config by picking it from
+   the "add sensor..." dropdown (filled from `GET /sensors`) and pressing
+   "Add sensor", or edit the config YAML directly:
 
    ```yaml
    sensors:

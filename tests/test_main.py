@@ -3,6 +3,7 @@ temp config, asserting state/timeline/notify fire, fire-once + silent clear,
 pause semantics, and the API server responding on /state."""
 
 import json
+import logging
 import urllib.request
 from dataclasses import replace
 from datetime import datetime, timedelta
@@ -362,6 +363,32 @@ def test_config_reload_re_resolves_against_new_ignore_rooms(tmp_path):
 
     assert set(daemon.rooms) == {"kitchen"}
     assert daemon.sensor_room == {BATHROOM: "kitchen"}
+
+
+def test_unassigned_sensor_logged_once(tmp_path, caplog):
+    # Spec (ha-rooms design, "Unassigned sensors"): a configured sensor with
+    # no area in HA is still polled but has no room, and is logged once.
+    config = Config(
+        sensors=[
+            Sensor(entity_id=BEDROOM, multi_person=True),
+            Sensor(entity_id="binary_sensor.fp2_loose"),
+        ],
+        levels=["normal", "urgent"],
+        multiperson=MultiPersonConfig(
+            confirm_minutes=5, single_confirm_minutes=10
+        ),
+    )
+    store = Store(tmp_path / "homealarm.db")
+    ha = FakeHA()
+    with caplog.at_level(logging.INFO, logger="homealarm"):
+        daemon = AlarmDaemon(config, ha, store, [],
+                             discover_fn=_default_discovery)
+        daemon._refresh_discovery()
+        daemon._refresh_discovery()
+    lines = [record.message for record in caplog.records
+             if "binary_sensor.fp2_loose" in record.message]
+    assert len(lines) == 1
+    assert "no HA area" in lines[0]
 
 
 def test_discovery_refreshes_every_discovery_interval(tmp_path):

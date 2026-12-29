@@ -41,12 +41,41 @@ class FakeElement {
     };
   }
   get className() { return this._className; }
-  set className(v) { this._className = String(v); }
+  set className(v) {
+    this._className = String(v);
+    // real DOM keeps classList in sync with className
+    this._classes = new Set(String(v).split(/\s+/).filter(Boolean));
+  }
   get textContent() { return this._text; }
   set textContent(v) { this._text = String(v); }
   get innerHTML() { return this._html; }
   set innerHTML(v) { this._html = String(v); }
-  appendChild(child) { this.children.push(child); return child; }
+  appendChild(child) { child.parent = this; this.children.push(child); return child; }
+  closest(selector) {
+    const parts = selector.split(",").map((s) => s.trim());
+    let node = this;
+    while (node) {
+      for (const part of parts) {
+        if (part.startsWith(".")) {
+          const name = part.slice(1);
+          if (node._classes.has(name)
+              || node._className.split(" ").includes(name)) {
+            return node;
+          }
+        } else if (part.toUpperCase() === node.tagName) {
+          return node;
+        }
+      }
+      node = node.parent;
+    }
+    return null;
+  }
+  querySelector(selector) {
+    const match = /^\[data-field="(.+)"\]$/.exec(selector);
+    if (!match) return null;
+    return descendants(this)
+      .find((e) => e.dataset && e.dataset.field === match[1]) || null;
+  }
 }
 globalThis.document = {
   createElement: (tag) => new FakeElement(tag),
@@ -529,4 +558,108 @@ test("test_sensor_room_payload_resolves_room_and_label", () => {
   assert.equal(roomLabel.textContent, "Garage");
   // sensor_room is discovery data: never posted back
   assert.ok(!("sensor_room" in formToConfig(form)));
+});
+
+// --- Branch review fixes: empty discovery, ignored-area rules ---
+
+test("test_validate_form_skips_room_check_when_no_rooms_discovered", () => {
+  // HA unreachable at startup: the payload has no rooms, so rule-room
+  // validation has nothing to check against and must not block every write.
+  const form = configToForm({
+    rooms: {},
+    sensors: [],
+    levels: ["normal", "urgent"],
+    rules: [{ room: "bedroom", when: "after 09:30", level: "urgent",
+      enabled: true, persistent: false }],
+    multi_person: { confirm: "5m", back_to_single: "10m" },
+    notify: { recipients: [] },
+    notifiers: [],
+    ignore_rooms: [],
+  });
+  assert.deepEqual(form.rooms, []);
+  assert.deepEqual(validateForm(form), []);
+});
+
+test("test_save_not_deadlocked_when_rooms_empty", async () => {
+  const el = makeEditor(configToForm({
+    rooms: {},
+    sensors: [],
+    levels: ["normal", "urgent"],
+    rules: [{ room: "bedroom", when: "after 09:30", level: "urgent",
+      enabled: true, persistent: false }],
+    multi_person: { confirm: "5m", back_to_single: "10m" },
+    notify: { recipients: [] },
+    notifiers: [],
+    ignore_rooms: [],
+  }));
+  let posted = null;
+  globalThis.fetch = async (url, init) => {
+    if (init && init.method === "POST") {
+      posted = JSON.parse(init.body);
+      return { status: 200, json: async () => ({ config_version: 2 }) };
+    }
+    return { status: 200, json: async () => ({}) };
+  };
+  await el._save((form) => { form.levels.push("attention"); });
+  assert.ok(posted, "write goes through despite the unresolvable rule room");
+  assert.deepEqual(posted.config.levels, ["normal", "urgent", "attention"]);
+  globalThis.fetch = undefined;
+});
+
+test("test_editor_renders_rule_when_no_rooms_discovered", () => {
+  // A rule whose room is not discovered still renders (in its own block)
+  // so the user can see and remove it instead of it blocking every write.
+  const el = makeEditor(configToForm({
+    rooms: {},
+    sensors: [],
+    levels: ["normal", "urgent"],
+    rules: [{ room: "bedroom", when: "after 09:30", level: "urgent",
+      enabled: true, persistent: false }],
+    multi_person: { confirm: "5m", back_to_single: "10m" },
+    notify: { recipients: [] },
+    notifiers: [],
+    ignore_rooms: [],
+  }));
+  const section = el._renderRules();
+  const rows = descendants(section)
+    .filter((e) => e.className === "edit-row");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].dataset.room, "bedroom");
+});
+
+test("test_ignored_area_rules_render_and_stay_editable", async () => {
+  const el = makeEditor(discoveredForm({
+    rooms: { bedroom: { name: "Bedroom" } },
+    rules: [{ room: "garage", when: "longer than 60m", level: "urgent",
+      enabled: true, persistent: false }],
+    ignore_rooms: ["garage"],
+  }));
+  const section = el._renderRules();
+  // The ignored area's rule renders in its own block named by the area id.
+  const titles = descendants(section)
+    .filter((e) => e.style && e.style.fontWeight === "600")
+    .map((e) => e.textContent);
+  assert.ok(titles.includes("Bedroom"));
+  assert.ok(titles.includes("garage"));
+  const rows = descendants(section)
+    .filter((e) => e.className === "edit-row");
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].dataset.room, "garage");
+  // Editing the rule writes back through POST /config and keeps the room.
+  let posted = null;
+  globalThis.fetch = async (url, init) => {
+    if (init && init.method === "POST") {
+      posted = JSON.parse(init.body);
+      return { status: 200, json: async () => ({ config_version: 2 }) };
+    }
+    return { status: 200, json: async () => ({}) };
+  };
+  const minutes = descendants(rows[0])
+    .find((e) => e.dataset && e.dataset.field === "minutes");
+  minutes.value = "90";
+  await el._onChange({ target: minutes });
+  assert.ok(posted, "the ignored-area rule edit is written back");
+  assert.equal(posted.config.rules[0].room, "garage");
+  assert.equal(posted.config.rules[0].when, "longer than 90m");
+  globalThis.fetch = undefined;
 });

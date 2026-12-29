@@ -191,10 +191,15 @@ export function validateForm(form) {
   });
 
   const levels = form.levels || [];
+  // With no discovered rooms (HA unreachable at startup) there is nothing to
+  // validate rule rooms against: skipping the check keeps every other edit
+  // savable instead of deadlocking all writes on one unresolvable rule.
+  const hasDiscoveredRooms = (form.rooms || []).length > 0;
   (form.rules || []).forEach((rule, i) => {
     // A rule may live in an ignored area: the area is still a valid room
     // id, it is just not in the discovered rooms list.
-    if (!roomIds.has(rule.room) && !ignoredRooms.has(rule.room)) {
+    if (hasDiscoveredRooms
+        && !roomIds.has(rule.room) && !ignoredRooms.has(rule.room)) {
       errors.push({ field: `rules[${i}]`,
         message: `rule references unknown room ${rule.room}` });
     }

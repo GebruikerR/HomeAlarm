@@ -220,6 +220,8 @@ def test_get_config_shape(env):
         "entity": "binary_sensor.fp2_bedroom",
         "zones": ["bed"],
         "count_people": True,
+        # the card reads sensor->room from this field; discovery re-attaches it
+        "room": "bedroom",
     }
     assert [rule["when"] for rule in config["rules"]] == [
         "after 09:30", "longer than 60m", "still for longer than 120m",
@@ -346,6 +348,10 @@ def test_get_config_includes_sensor_room_map(env):
     assert body["config"]["sensor_room"] == {
         "binary_sensor.fp2_bedroom": "bedroom",
     }
+    # sensors absent from the discovery map carry room: None, so the card
+    # renders them as room-less rather than crashing
+    assert body["config"]["sensors"][0]["room"] == "bedroom"
+    assert body["config"]["sensors"][1]["room"] is None
 
 
 def test_get_sensors_without_ha_lists_configured(env):

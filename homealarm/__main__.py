@@ -134,6 +134,8 @@ class AlarmDaemon:
         self._discovery: Discovery | None = None
         self.rooms: dict[str, Room] = {}
         self.sensor_room: dict[str, str] = {}
+        # unassigned sensors already logged once (spec: logged once)
+        self._unassigned_logged: set[str] = set()
         self._next_discovery = (
             self._now() + timedelta(seconds=DISCOVERY_INTERVAL)
         )
@@ -218,6 +220,26 @@ class AlarmDaemon:
         if self.api is not None:
             self.api.rooms = rooms
             self.api.sensor_room = sensor_room
+        self._log_unassigned_sensors()
+
+    def _log_unassigned_sensors(self) -> None:
+        """Log each configured sensor with no HA area once.
+
+        The spec (ha-rooms design, "Unassigned sensors") says such a sensor
+        is still polled but has no room and is logged once; discovery itself
+        skips it silently, so the one-time log lives here.
+        """
+        discovery = self._discovery
+        if discovery is None:
+            return
+        for sensor in self.config.sensors:
+            if sensor.entity_id in self._unassigned_logged:
+                continue
+            if discovery.sensor_area.get(sensor.entity_id):
+                continue
+            self._unassigned_logged.add(sensor.entity_id)
+            log.info("sensor %s has no HA area; polled without a room",
+                     sensor.entity_id)
 
     def _record_room_changes(self, snapshot, ts: str) -> None:
         previous, current = self._last_room, snapshot.current_room

@@ -113,10 +113,18 @@ class ApiServer(ThreadingHTTPServer):
         return {"day": day, "events": merged}
 
     def config_payload(self) -> dict:
+        dumped = dump_config(self.config)
         return {
             "config_version": self.store.config_version(),
             "config": {
-                **dump_config(self.config),
+                **dumped,
+                # The card reads sensor->room from each sensor's `room`; the
+                # config no longer declares it, so re-attach the discovered
+                # room here (None when HA has no area for the sensor).
+                "sensors": [
+                    {**sensor, "room": self.sensor_room.get(sensor["entity"])}
+                    for sensor in dumped["sensors"]
+                ],
                 "rooms": {
                     room_id: {"name": room.name}
                     for room_id, room in self.rooms.items()
@@ -178,9 +186,8 @@ class ApiServer(ThreadingHTTPServer):
     def _persist_and_bump(self) -> None:
         self.store.bump_config_version()
         if self.config_path is not None:
+            # dump_config never emits rooms: they are discovered from HA
             dumped = dump_config(self.config)
-            # rooms are discovered from HA, never persisted
-            dumped.pop("rooms", None)
             text = yaml.safe_dump(dumped, sort_keys=False)
             with open(self.config_path, "w", encoding="utf-8") as handle:
                 handle.write(text)
