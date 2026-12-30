@@ -1,0 +1,95 @@
+---
+# CI for the Home Alarm add-on, modeled on home-assistant/apps (lint:
+# hadolint + shellcheck + yamllint) and home-assistant/core (pytest job):
+# tests, lints, and a real docker build with a /state smoke test.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    name: Tests (daemon + card)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pytest
+
+      - name: Run daemon tests
+        run: python -m pytest tests/ -v
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Run card tests
+        run: node --test tests/card.test.js tests/card-config.test.js
+
+  lint:
+    name: Lint (Dockerfile, shell, yaml)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: hadolint
+        uses: hadolint/hadolint-action@v3.1.0
+        with:
+          dockerfile: Dockerfile
+
+      - name: ShellCheck
+        uses: ludeeus/action-shellcheck@2.0.0
+        env:
+          SHELLCHECK_OPTS: -s sh -x
+        with:
+          additional_files: run.sh
+
+      - name: yamllint
+        uses: frenck/action-yamllint@v1.5
+
+  build:
+    name: Build add-on image and smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Build the add-on image
+        run: docker build -t homealarm:ci .
+
+      - name: Smoke test the running daemon
+        run: |
+          docker run -d --name homealarm -p 8300:8300 homealarm:ci
+          code=000
+          for _ in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' \
+              http://localhost:8300/state || true)
+            [ "$code" = "200" ] && break
+            sleep 1
+          done
+          if [ "$code" != "200" ]; then
+            echo "::error:: daemon did not serve /state (got $code)"
+            docker logs homealarm
+            exit 1
+          fi
+          curl -fsS http://localhost:8300/state
+          docker rm -f homealarm
