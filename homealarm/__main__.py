@@ -141,6 +141,9 @@ class AlarmDaemon:
         )
         if self.api is not None:
             self.api.rooms = self.rooms
+            # The API serves the daemon's live tracker; share it so /state
+            # reflects the same snapshot the daemon writes back to HA.
+            self.api.tracker = self.tracker
         self._refresh_discovery()
 
     def poll(self, now: datetime | None = None) -> None:

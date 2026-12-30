@@ -308,6 +308,29 @@ def test_startup_discovery_populates_rooms_sensor_room_and_tracker(tmp_path):
     assert snapshot.current_room == "bedroom"
 
 
+def test_api_state_shares_daemon_tracker_at_construction(tmp_path):
+    # Regression: the API must serve the daemon's live tracker. AlarmDaemon
+    # shares its tracker with the API in __init__, so /state reflects the same
+    # snapshot the daemon writes back to HA — with no manual server.tracker
+    # wiring (the other helpers do that by hand and would mask the bug).
+    config = _make_config()
+    store = Store(tmp_path / "homealarm.db")
+    ha = FakeHA()
+    server = serve("127.0.0.1", 0, "tok", store, config, None,
+                   config_path=tmp_path / "config.yaml")
+    daemon = AlarmDaemon(
+        config, ha, store, [],
+        now=lambda: datetime(2026, 12, 29, 9, 0),
+        api=server, discover_fn=_default_discovery,
+    )
+    assert server.tracker is daemon.tracker
+    ha.set_state(BEDROOM, "on")
+    daemon.poll(datetime(2026, 12, 29, 9, 0))
+    state = _get_state(server)
+    assert state["current_room"] == "bedroom"
+    assert state["occupied_rooms"] == ["bedroom"]
+
+
 def test_discovery_that_raises_leaves_rooms_empty_and_polling_continues(tmp_path):
     daemon, ha, store, server = _make_daemon(tmp_path, _no_discovery)
 
