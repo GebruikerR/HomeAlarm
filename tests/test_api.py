@@ -59,9 +59,12 @@ def env(tmp_path):
         "binary_sensor.fp300_living": "living",
     }
     tracker = PresenceTracker(config, sensor_room)
+    card_dir = tmp_path / "card"
+    card_dir.mkdir()
+    (card_dir / "homealarm-card.js").write_text("// card\n", encoding="utf-8")
     server = serve(
         "127.0.0.1", 0, "tok", store, config, tracker,
-        config_path=config_path,
+        config_path=config_path, card_dir=card_dir,
     )
     # the daemon overwrites api.rooms on each discovery refresh; simulate
     # one refresh with the rooms HA discovery would return
@@ -77,6 +80,7 @@ def env(tmp_path):
         config=config,
         tracker=tracker,
         config_path=config_path,
+        card_dir=card_dir,
         base=f"http://127.0.0.1:{server.server_address[1]}",
     )
     server.shutdown()
@@ -448,3 +452,34 @@ def test_post_rule_non_string_time_rejected(env):
 
     assert status == 400
     assert "time" in body["error"]
+
+
+def test_card_route_serves_js_with_cors(env):
+    request = urllib.request.Request(env.base + "/card/homealarm-card.js")
+    with urllib.request.urlopen(request, timeout=5) as response:
+        assert response.status == 200
+        assert response.headers["Content-Type"] == "application/javascript"
+        assert response.headers["Access-Control-Allow-Origin"] == "*"
+        assert response.read() == (
+            env.card_dir / "homealarm-card.js").read_bytes()
+
+
+def test_card_route_unknown_file_404(env):
+    status, body = _request(env.base, "/card/nope.js")
+    assert status == 404
+
+
+def test_card_route_blocks_path_traversal(env):
+    # ".." is collapsed by basename, so this cannot escape the card dir
+    status, body = _request(env.base, "/card/../config.yaml")
+    assert status == 404
+
+
+def test_card_options_preflight(env):
+    request = urllib.request.Request(env.base + "/config", method="OPTIONS")
+    with urllib.request.urlopen(request, timeout=5) as response:
+        assert response.status == 204
+        assert response.headers["Access-Control-Allow-Origin"] == "*"
+        assert "POST" in response.headers["Access-Control-Allow-Methods"]
+        assert "Authorization" in response.headers[
+            "Access-Control-Allow-Headers"]

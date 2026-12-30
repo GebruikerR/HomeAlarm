@@ -358,11 +358,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     notifiers = build_notifiers(config)
     tracker = PresenceTracker(config)
+    card_dir = Path(__file__).resolve().parent.parent / "card"
     api = serve(
         args.host, args.port,
         os.environ.get("HOMEALARM_API_TOKEN", DEFAULT_API_TOKEN),
         store, config, tracker,
-        config_path=config_path, ha=ha,
+        config_path=config_path, ha=ha, card_dir=card_dir,
     )
     daemon = AlarmDaemon(config, ha, store, notifiers, api=api)
     log.info("homealarm daemon serving %s:%s with config %s",
