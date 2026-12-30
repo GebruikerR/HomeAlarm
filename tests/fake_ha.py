@@ -23,7 +23,8 @@ WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
 
 class FakeHA:
-    """Live fake HA: set `states`/`areas`/`entities`/`devices`, then start()."""
+    """Live fake HA: start(), then set `states`/`areas`/`entities`/`devices`
+    before the first request; they are read per request."""
 
     def __init__(self, base_host: str = "127.0.0.1"):
         self.base_host = base_host

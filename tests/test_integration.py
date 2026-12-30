@@ -17,7 +17,7 @@ from homealarm.config import Room, config_from_dict
 from homealarm.discovery import discover
 from homealarm.ha import HAClient
 from homealarm.store import Store
-from tests.fake_ha import FakeHA
+from fake_ha import FakeHA
 
 T0 = datetime(2026, 12, 30, 9, 0)
 
@@ -53,7 +53,6 @@ def test_daemon_against_fake_ha_discovers_tracks_fires_and_writes_back(tmp_path)
             api=server,
             discover_fn=discover,
         )
-        server.tracker = daemon.tracker
 
         # real discovery over the websocket: sensor mapped to its room
         assert daemon.rooms == {"kitchen": Room(id="kitchen", name="Keuken")}
