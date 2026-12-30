@@ -1,9 +1,10 @@
 import json
+import urllib.error
 from datetime import datetime
 
 import pytest
 
-from homealarm.ha import FakeHA, HAClient
+from homealarm.ha import FakeHA, HAClient, resolve_base_url
 from homealarm.rules import Rule, Trip
 from homealarm.state import Snapshot
 
@@ -153,3 +154,51 @@ def test_fake_ha_write_back_uses_passed_multi_person():
     fake.write_back(_snapshot(), [], multi_person=True)
     assert fake.posted["sensor.homealarm"]["attributes"]["multi_person"] is True
     assert fake.posted["binary_sensor.homealarm_multi_person"]["state"] == "on"
+
+
+def test_resolve_base_url_first_candidate_answers(monkeypatch):
+    monkeypatch.setattr(
+        "homealarm.ha.urlopen",
+        lambda request, timeout=None: _FakeResponse({}),
+    )
+    assert resolve_base_url("tok") == "http://homeassistant:8123"
+
+
+def test_resolve_base_url_falls_back_on_connection_refused(monkeypatch):
+    def fake_urlopen(request, timeout=None):
+        if request.full_url.startswith("http://homeassistant:8123"):
+            raise urllib.error.URLError(ConnectionRefusedError(111, "refused"))
+        return _FakeResponse({})
+
+    monkeypatch.setattr("homealarm.ha.urlopen", fake_urlopen)
+    assert resolve_base_url("tok") == "http://homeassistant"
+
+
+def test_resolve_base_url_preferred_is_probed_first(monkeypatch):
+    calls = []
+
+    def fake_urlopen(request, timeout=None):
+        calls.append(request.full_url)
+        raise urllib.error.URLError(ConnectionRefusedError(111, "refused"))
+
+    monkeypatch.setattr("homealarm.ha.urlopen", fake_urlopen)
+    assert resolve_base_url("tok", preferred="http://my.ha:8123") is None
+    assert calls[0] == "http://my.ha:8123/api/"
+
+
+def test_resolve_base_url_http_error_counts_as_answered(monkeypatch):
+    def fake_urlopen(request, timeout=None):
+        raise urllib.error.HTTPError(
+            request.full_url, 401, "Unauthorized", {}, None
+        )
+
+    monkeypatch.setattr("homealarm.ha.urlopen", fake_urlopen)
+    assert resolve_base_url("tok") == "http://homeassistant:8123"
+
+
+def test_resolve_base_url_none_when_all_candidates_fail(monkeypatch):
+    def fake_urlopen(request, timeout=None):
+        raise urllib.error.URLError(ConnectionRefusedError(111, "refused"))
+
+    monkeypatch.setattr("homealarm.ha.urlopen", fake_urlopen)
+    assert resolve_base_url("tok") is None

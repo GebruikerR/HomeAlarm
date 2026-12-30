@@ -15,7 +15,7 @@ if [ -f "$OPTIONS" ]; then
 import json, shlex
 o = json.load(open("/data/options.json"))
 env = {
-    "HA_BASE_URL": o.get("ha_url") or "http://homeassistant:8123",
+    "HA_BASE_URL": o.get("ha_url") or "",
     "HA_TOKEN": o.get("ha_token") or "",
     "HOMEALARM_API_TOKEN": o.get("api_token") or "homealarm",
     "HOMEALARM_POLL_INTERVAL": str(o.get("poll_interval") or 15),

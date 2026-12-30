@@ -50,7 +50,7 @@ from homealarm.config import (
     Config, Room, config_from_dict, dump_config, load_config,
 )
 from homealarm.discovery import Discovery, discover, resolve_rooms
-from homealarm.ha import HAClient
+from homealarm.ha import DEFAULT_HA_CANDIDATES, HAClient, resolve_base_url
 from homealarm.multiperson import MultiPersonDetector
 from homealarm.notify import Notifier, build_notifiers
 from homealarm.rules import RuleEngine, Trip
@@ -187,7 +187,8 @@ class AlarmDaemon:
             try:
                 self.poll()
             except Exception:
-                log.exception("poll failed; continuing")
+                log.exception("poll failed against %s; continuing",
+                              self.ha.base_url)
             time.sleep(poll_interval)
 
     # --- internals ---
@@ -368,10 +369,15 @@ def main(argv: list[str] | None = None) -> int:
     if not config_path.exists():
         _seed_default_config(config_path)
     config = load_config(config_path)
-    ha = HAClient(
-        os.environ.get("HA_BASE_URL", "http://homeassistant:8123"),
-        os.environ.get("HA_TOKEN", ""),
-    )
+    ha_token = os.environ.get("HA_TOKEN", "")
+    preferred = os.environ.get("HA_BASE_URL") or None
+    ha_base = resolve_base_url(ha_token, preferred)
+    if ha_base is None:
+        ha_base = preferred or DEFAULT_HA_CANDIDATES[0]
+        log.warning("no HA base URL answered; falling back to %s", ha_base)
+    else:
+        log.info("HA base URL resolved to %s", ha_base)
+    ha = HAClient(ha_base, ha_token)
     store = Store(
         Path(args.db) if args.db else config_path.parent / "homealarm.db"
     )

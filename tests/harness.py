@@ -62,6 +62,7 @@ class FlakyHA:
     def __init__(self):
         self._states: dict[str, bool] = {}
         self.posted: dict[str, dict] = {}
+        self.base_url = "http://flaky-ha"
         self.mode = "up"
         self.fail_write_back_next = False
         self.fail_get_states_next = False
