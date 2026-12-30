@@ -169,15 +169,18 @@ class AlarmDaemon:
             self._apply_trip(trip, ts)
         self._resolve_trips(snapshot, now, ts)
         self._apply_multi_alarm(now, ts)
+        # Push to the API before the write-back: if HA dies between the
+        # state read and the write-back, /state must still reflect this
+        # cycle's detector value instead of going stale.
+        if self.api is not None:
+            self.api.multi_person = multi_person
+            self.api.paused = self.detector.paused
         self.ha.write_back(
             snapshot,
             [entry.trip for entry in self.open_alarms.values()
              if entry.trip is not None],
             multi_person=self.detector.paused,
         )
-        if self.api is not None:
-            self.api.multi_person = multi_person
-            self.api.paused = self.detector.paused
 
     def run(self, poll_interval: float = DEFAULT_POLL_INTERVAL) -> None:
         while True:

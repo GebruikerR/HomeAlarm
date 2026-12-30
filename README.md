@@ -182,5 +182,8 @@ Adding sensors, editing rules, adding notifiers, and restoring from backup:
 ## Tests
 
 - Daemon: `python -m pytest tests/ -v` (from the project root).
+- Resilience (HA dies/breaks/restarts mid-loop): `python -m pytest
+  tests/test_resilience.py -v`, built on the `tests/harness.py` fake HA
+  (up/down/broken/malformed modes, one-shot failures, loop driver).
 - Card helpers: `node --test tests/card.test.js tests/card-config.test.js`
   (Node 24; the card itself is vanilla JS, no build step).
