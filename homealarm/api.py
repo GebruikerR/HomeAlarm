@@ -36,8 +36,11 @@ _CONDITIONS = {"dwell_gt", "present_still_gt", "in_room_after"}
 _RULE_FIELDS = {"condition", "time", "minutes", "severity", "enabled",
                 "persistent"}
 
-# The page the add-on's sidebar (HA ingress) opens. Self-contained: it polls
-# the daemon's own /state over the same origin, so no CORS and no build step.
+# The page the add-on's sidebar (HA ingress) opens: the full dashboard.
+# It loads the real Lovelace card files the daemon serves at /card/ and
+# renders both cards in place, same-origin, so no CORS and no build step.
+# The daemon's API token is injected server-side so the cards can write
+# (POST /rules, /config) without the user configuring it.
 INDEX_HTML = """<!doctype html>
 <html lang="en">
 <head>
@@ -45,57 +48,29 @@ INDEX_HTML = """<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Home Alarm</title>
 <style>
+  :root {
+    --card-background-color: #fff;
+    --primary-text-color: #212121;
+    --secondary-text-color: #616161;
+    --divider-color: rgba(0, 0, 0, .12);
+    --primary-color: #03a9f4;
+  }
   body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem;
-         background: #fafafa; color: #212121; }
+         background: #fafafa; color: var(--primary-text-color); }
   h1 { font-size: 1.2rem; margin: 0 0 1rem; }
-  .grid { display: grid; gap: .75rem; }
-  .card { border: 1px solid rgba(0,0,0,.12); border-radius: 12px;
-          padding: .75rem 1rem; }
-  .label { font-size: .72rem; text-transform: uppercase; letter-spacing: .05em;
-           opacity: .6; }
-  .value { font-size: 1.05rem; font-weight: 600; margin-top: .2rem; }
-  .card.alarm { border-left: 4px solid #e53935; }
-  .muted { opacity: .55; }
-  #updated { font-size: .7rem; opacity: .5; margin-top: 1rem; }
+  homealarm-card, homealarm-config { display: block; margin-bottom: 1rem; }
 </style>
 </head>
 <body>
 <h1>Home Alarm</h1>
-<div class="grid">
-  <div class="card"><div class="label">Current room</div>
-    <div class="value" id="room">&mdash;</div></div>
-  <div class="card"><div class="label">Occupied rooms</div>
-    <div class="value" id="occupied">&mdash;</div></div>
-  <div class="card"><div class="label">Multi-person</div>
-    <div class="value" id="multi">&mdash;</div></div>
-  <div class="card" id="alarms-card"><div class="label">Alarms</div>
-    <div class="value" id="alarms">none</div></div>
-</div>
-<div id="updated"></div>
-<script>
-async function refresh() {
-  try {
-    const s = await (await fetch('state', {cache: 'no-store'})).json();
-    document.getElementById('room').textContent = s.current_room || 'house empty';
-    document.getElementById('occupied').textContent =
-      (s.occupied_rooms && s.occupied_rooms.length) ? s.occupied_rooms.join(', ') : 'none';
-    const m = document.getElementById('multi');
-    m.textContent = s.multi_person ? 'yes' : 'no';
-    m.className = 'value' + (s.multi_person ? '' : ' muted');
-    const active = (s.alarms || []).filter(a => !a.cleared_ts);
-    document.getElementById('alarms').textContent = active.length
-      ? active.map(a => a.room + ' \u00b7 ' + a.rule + ' \u00b7 ' + a.level).join('; ')
-      : 'none';
-    document.getElementById('alarms-card').className =
-      'card' + (active.length ? ' alarm' : '');
-    document.getElementById('updated').textContent =
-      'updated ' + new Date().toLocaleTimeString();
-  } catch (e) {
-    document.getElementById('updated').textContent = 'connection error';
-  }
-}
-refresh();
-setInterval(refresh, 5000);
+<homealarm-card></homealarm-card>
+<homealarm-config></homealarm-config>
+<script type="module">
+import "./card/homealarm-card.js";
+import "./card/config-editor.js";
+const token = "__API_TOKEN__";
+document.querySelector("homealarm-card").setConfig({ token });
+document.querySelector("homealarm-config").setConfig({ token });
 </script>
 </body>
 </html>
@@ -377,7 +352,8 @@ class _ApiHandler(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def _serve_index(self) -> None:
-        data = INDEX_HTML.encode("utf-8")
+        data = INDEX_HTML.replace("__API_TOKEN__",
+                                  self.server.token).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))

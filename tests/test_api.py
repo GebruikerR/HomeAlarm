@@ -485,10 +485,16 @@ def test_card_options_preflight(env):
             "Access-Control-Allow-Headers"]
 
 
-def test_index_route_serves_status_page(env):
+def test_index_route_serves_full_dashboard(env):
     with urllib.request.urlopen(env.base + "/", timeout=5) as response:
         assert response.status == 200
         assert response.headers["Content-Type"].startswith("text/html")
         html = response.read().decode("utf-8")
     assert "Home Alarm" in html
-    assert "fetch('state'" in html
+    # the full dashboard: both cards, loaded from the daemon's /card/ files
+    assert "<homealarm-card>" in html
+    assert "<homealarm-config>" in html
+    assert './card/homealarm-card.js"' in html
+    assert './card/config-editor.js"' in html
+    # the API token is injected so the cards can write
+    assert "__API_TOKEN__" not in html
