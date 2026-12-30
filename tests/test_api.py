@@ -483,3 +483,12 @@ def test_card_options_preflight(env):
         assert "POST" in response.headers["Access-Control-Allow-Methods"]
         assert "Authorization" in response.headers[
             "Access-Control-Allow-Headers"]
+
+
+def test_index_route_serves_status_page(env):
+    with urllib.request.urlopen(env.base + "/", timeout=5) as response:
+        assert response.status == 200
+        assert response.headers["Content-Type"].startswith("text/html")
+        html = response.read().decode("utf-8")
+    assert "Home Alarm" in html
+    assert "fetch('state'" in html
