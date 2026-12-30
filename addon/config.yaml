@@ -1,7 +1,7 @@
 name: Home Alarm
 slug: homealarm
 description: Room-by-room presence alarm daemon with rules, multi-person pause, and caregiver notifications
-version: "1.0.0"
+version: "1.1.0"
 arch:
   - aarch64
   - armv7
@@ -9,3 +9,15 @@ arch:
 url: https://github.com/example/homealarm
 startup: services
 boot: auto
+port: 8300
+homeassistant: "2024.1.0"
+schema:
+  ha_url: str
+  ha_token: password
+  api_token: str
+  poll_interval: int
+options:
+  ha_url: http://homeassistant:8123
+  ha_token: ""
+  api_token: homealarm
+  poll_interval: 15
