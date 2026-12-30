@@ -1,7 +1,7 @@
 name: Home Alarm
 slug: homealarm
 description: Room-by-room presence alarm daemon with rules, multi-person pause, and caregiver notifications
-version: "0.1.5"
+version: "0.1.6"
 arch:
   - aarch64
   - armv7
@@ -9,6 +9,7 @@ arch:
 url: https://github.com/GebruikerR/HomeAlarm
 startup: services
 boot: auto
+restart: always
 port: 8300
 ingress: true
 panel_icon: mdi:alarm-light
