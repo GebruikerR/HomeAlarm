@@ -186,6 +186,19 @@ def test_resolve_base_url_preferred_is_probed_first(monkeypatch):
     assert calls[0] == "http://my.ha:8123/api/"
 
 
+def test_resolve_base_url_skips_blank_preferred(monkeypatch):
+    calls = []
+
+    def fake_urlopen(request, timeout=None):
+        calls.append(request.full_url)
+        raise urllib.error.URLError(ConnectionRefusedError(111, "refused"))
+
+    monkeypatch.setattr("homealarm.ha.urlopen", fake_urlopen)
+    # A whitespace/empty ha_url must not be probed (it would build "/api/").
+    assert resolve_base_url("tok", preferred="   ") is None
+    assert calls[0] == "http://homeassistant:8123/api/"
+
+
 def test_resolve_base_url_http_error_counts_as_answered(monkeypatch):
     def fake_urlopen(request, timeout=None):
         raise urllib.error.HTTPError(

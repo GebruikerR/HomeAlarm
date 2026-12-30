@@ -42,9 +42,10 @@ def resolve_base_url(token: str, preferred: str | None = None,
     ha_url) is probed first, then `candidates`, de-duplicated in order.
     """
     ordered: list[str] = []
-    for base in ([preferred] if preferred else []) + list(candidates):
-        base = base.rstrip("/")
-        if base not in ordered:
+    pool = ([preferred] if preferred and preferred.strip() else []) + list(candidates)
+    for base in pool:
+        base = base.strip().rstrip("/")
+        if base and base not in ordered:
             ordered.append(base)
     for base in ordered:
         request = urllib.request.Request(

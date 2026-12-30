@@ -1,7 +1,7 @@
 name: Home Alarm
 slug: homealarm
 description: Room-by-room presence alarm daemon with rules, multi-person pause, and caregiver notifications
-version: "0.1.4"
+version: "0.1.5"
 arch:
   - aarch64
   - armv7
