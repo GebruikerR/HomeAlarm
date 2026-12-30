@@ -43,8 +43,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import yaml
+
 from homealarm.api import ApiServer, serve
-from homealarm.config import Config, Room, load_config
+from homealarm.config import (
+    Config, Room, config_from_dict, dump_config, load_config,
+)
 from homealarm.discovery import Discovery, discover, resolve_rooms
 from homealarm.ha import HAClient
 from homealarm.multiperson import MultiPersonDetector
@@ -337,6 +341,16 @@ def _load_dotenv(path: str = ".env") -> None:
         os.environ.setdefault(key.strip(), value.strip().strip("'\""))
 
 
+def _seed_default_config(config_path: Path) -> None:
+    """Write a valid default config on first run so the daemon can start."""
+    default = config_from_dict({"levels": ["normal", "urgent", "attention"]})
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(
+        yaml.safe_dump(dump_config(default), sort_keys=False), encoding="utf-8"
+    )
+    log.info("no config at %s; wrote a default config", config_path)
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(name)s %(message)s"
@@ -348,6 +362,8 @@ def main(argv: list[str] | None = None) -> int:
         or os.environ.get("HOMEALARM_CONFIG")
         or DEFAULT_CONFIG_PATH
     )
+    if not config_path.exists():
+        _seed_default_config(config_path)
     config = load_config(config_path)
     ha = HAClient(
         os.environ.get("HA_BASE_URL", "http://homeassistant:8123"),

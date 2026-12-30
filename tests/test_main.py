@@ -8,7 +8,9 @@ import urllib.request
 from dataclasses import replace
 from datetime import datetime, timedelta
 
-from homealarm.__main__ import DISCOVERY_INTERVAL, AlarmDaemon, _dispatch
+from homealarm.__main__ import (
+    DISCOVERY_INTERVAL, AlarmDaemon, _dispatch, _seed_default_config,
+)
 from homealarm.api import serve
 from homealarm.config import (
     Config, MultiPersonConfig, Room, Sensor, load_config,
@@ -440,3 +442,22 @@ def test_discovery_refreshes_every_discovery_interval(tmp_path):
     clock["now"] = t0 + timedelta(seconds=DISCOVERY_INTERVAL)
     daemon.poll(clock["now"])
     assert len(calls) == 2  # refreshed at the interval
+
+
+def test_seed_default_config_writes_valid_config(tmp_path):
+    import yaml
+
+    from homealarm.config import dump_config
+
+    path = tmp_path / "homealarm.yaml"
+    _seed_default_config(path)
+
+    assert path.exists()
+    config = load_config(path)
+    assert config.levels == ["normal", "urgent", "attention"]
+    assert config.sensors == []
+    assert config.rules == []
+    # the seeded file round-trips through dump_config exactly as the API
+    # would rewrite it, so the first card edit does not churn the file
+    assert dump_config(config) == yaml.safe_load(
+        path.read_text(encoding="utf-8"))
