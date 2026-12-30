@@ -1,0 +1,11 @@
+{
+  "name": "Home Alarm",
+  "url": "https://github.com/GebruikerR/homealarm",
+  "maintainer": "GebruikerR",
+  "addons": [
+    {
+      "name": "Home Alarm",
+      "description": "Room-by-room presence alarm daemon with rules, multi-person pause, and caregiver notifications"
+    }
+  ]
+}
