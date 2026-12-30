@@ -47,17 +47,24 @@ def discover(ha_base: str, token: str) -> Discovery:
         _read_handshake(sock)
         _send_text(sock, json.dumps({"type": "auth", "access_token": token}))
         _await_auth_ok(sock)
-        _send_text(sock, json.dumps({"id": 1, "type": "areas/area_registry/list"}))
+        _send_text(sock, json.dumps({"id": 1, "type": "config/area_registry/list"}))
         _send_text(sock, json.dumps({"id": 2, "type": "config/entity_registry/list"}))
+        _send_text(sock, json.dumps({"id": 3, "type": "config/device_registry/list"}))
         areas = _read_result(sock, 1)
         entities = _read_result(sock, 2)
+        devices = _read_result(sock, 3)
     finally:
         sock.close()
 
     rooms = {a["area_id"]: Area(a["area_id"], a["name"]) for a in areas}
-    sensor_area = {
-        e["entity_id"]: e["area_id"] for e in entities if e.get("area_id")
-    }
+    # Some HA builds do not sync a device's area down to its entities' registry
+    # entries, so fall back to the owning device's area when the entity has none.
+    device_area = {d["id"]: d["area_id"] for d in devices if d.get("area_id")}
+    sensor_area = {}
+    for e in entities:
+        area_id = e.get("area_id") or device_area.get(e.get("device_id"))
+        if area_id:
+            sensor_area[e["entity_id"]] = area_id
     return Discovery(rooms=rooms, sensor_area=sensor_area)
 
 

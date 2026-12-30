@@ -97,9 +97,9 @@ class _FakeHAHandler(socketserver.BaseRequestHandler):
         sock.sendall(_encode_frame(json.dumps({"type": "auth_ok"}).encode()))
 
         results = {}
-        while len(results) < 2:
+        while len(results) < 3:
             msg = json.loads(_read_client_frame(sock))
-            if msg["type"] == "areas/area_registry/list":
+            if msg["type"] == "config/area_registry/list":
                 results[msg["id"]] = self.server.areas
                 sock.sendall(_encode_frame(json.dumps(
                     {"id": msg["id"], "type": "result",
@@ -109,13 +109,19 @@ class _FakeHAHandler(socketserver.BaseRequestHandler):
                 sock.sendall(_encode_frame(json.dumps(
                     {"id": msg["id"], "type": "result",
                      "result": self.server.entities}).encode()))
+            elif msg["type"] == "config/device_registry/list":
+                results[msg["id"]] = self.server.devices
+                sock.sendall(_encode_frame(json.dumps(
+                    {"id": msg["id"], "type": "result",
+                     "result": self.server.devices}).encode()))
 
 
 @contextlib.contextmanager
-def fake_ha(areas, entities):
+def fake_ha(areas, entities, devices=None):
     server = socketserver.ThreadingTCPServer(("127.0.0.1", 0), _FakeHAHandler)
     server.areas = areas
     server.entities = entities
+    server.devices = devices if devices is not None else []
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
     try:
@@ -147,6 +153,25 @@ def test_discover_tolerates_empty_registries():
         disc = discover(base, "token123")
     assert disc.rooms == {}
     assert disc.sensor_area == {}
+
+
+def test_discover_falls_back_to_device_area():
+    entities = [
+        {"entity_id": "binary_sensor.a", "area_id": None, "device_id": "dev1"},
+        {"entity_id": "binary_sensor.b", "area_id": "garage", "device_id": "dev2"},
+        {"entity_id": "binary_sensor.c", "area_id": None, "device_id": "dev3"},
+    ]
+    devices = [
+        {"id": "dev1", "area_id": "bedroom"},
+        {"id": "dev2", "area_id": "garage"},
+        {"id": "dev3", "area_id": None},
+    ]
+    with fake_ha(AREAS, entities, devices) as base:
+        disc = discover(base, "token123")
+    assert disc.sensor_area == {
+        "binary_sensor.a": "bedroom",  # inherited from owning device
+        "binary_sensor.b": "garage",   # entity's own area wins
+    }
 
 
 def test_resolve_rooms_drops_ignored_and_sorts_by_name():
