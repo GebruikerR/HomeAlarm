@@ -1,0 +1,36 @@
+# First-test config for the live HAOS laptop.
+# Sensors are the presence binary sensors; rooms are discovered from HA areas,
+# so rule `room:` values are the real area ids (living_room, kitchen, bathroom,
+# hallway). The FP2 reports only a boolean (no person count yet), so no
+# count_people is set here.
+
+sensors:
+  - entity: binary_sensor.woonkamer_presence_sensor_fp2_163f_presence_sensor_1
+  - entity: binary_sensor.precensekeuken_presence
+  - entity: binary_sensor.presencegang_presence
+  - entity: binary_sensor.presencebadkamer_presence
+
+ignore_rooms: []
+
+levels: [normal, urgent, attention]
+
+rules:
+  - room: living_room
+    when: after 09:30
+    level: urgent
+  - room: kitchen
+    when: longer than 60m
+    level: urgent
+  - room: bathroom
+    when: longer than 60m
+    level: urgent
+  - room: hallway
+    when: longer than 60m
+    level: urgent
+
+multi_person:
+  confirm: 5m
+  back_to_single: 10m
+
+notify:
+  recipients: []

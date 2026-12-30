@@ -1,0 +1,11 @@
+.git
+.gitignore
+.pytest_cache
+.worktrees
+tests/
+docs/
+node_modules/
+*.db
+*.log
+homealarm.yaml
+.env
