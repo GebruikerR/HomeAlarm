@@ -1,0 +1,17 @@
+---
+# yamllint config for the add-on repo (same idea as home-assistant/apps):
+# default rules, minus the ones that fight our style — long description
+# lines in config.yaml, `on:` in workflows, and comment spacing.
+extends: default
+
+rules:
+  line-length: disable
+  document-start: disable
+  truthy:
+    check-keys: false
+  comments:
+    min-spaces-from-content: 1
+  braces:
+    max-spaces-inside: 1
+  commas:
+    max-spaces-after: 2

@@ -32,4 +32,4 @@ multi_person:
 notify:
   recipients:
     - { name: Alice, via: telegram }
-    - { name: Bob,   via: telegram }
+    - { name: Bob, via: telegram }
