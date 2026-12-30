@@ -69,8 +69,11 @@ INDEX_HTML = """<!doctype html>
 import "./card/homealarm-card.js";
 import "./card/config-editor.js";
 const token = "__API_TOKEN__";
-document.querySelector("homealarm-card").setConfig({ token });
-document.querySelector("homealarm-config").setConfig({ token });
+// Under HA ingress the page lives at /<slug>/, so the cards must fetch
+// relative to the page, not the site root.
+const base = location.pathname.replace(/\/+$/, "");
+document.querySelector("homealarm-card").setConfig({ token, api_base: base });
+document.querySelector("homealarm-config").setConfig({ token, api_base: base });
 </script>
 </body>
 </html>
