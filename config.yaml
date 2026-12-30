@@ -1,7 +1,7 @@
 name: Home Alarm
 slug: homealarm
 description: Room-by-room presence alarm daemon with rules, multi-person pause, and caregiver notifications
-version: "0.1.6"
+version: "0.1.7"
 arch:
   - aarch64
   - armv7
@@ -12,6 +12,9 @@ boot: auto
 restart: always
 port: 8300
 ingress: true
+# The supervisor proxies ingress to the dynamic ingress port (schema default
+# 8099); without this the ingress lands on a port the daemon never listens on.
+ingress_port: 8300
 panel_icon: mdi:alarm-light
 panel_title: Home Alarm
 homeassistant: "2024.1.0"
