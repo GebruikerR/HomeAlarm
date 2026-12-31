@@ -1,0 +1,19 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* Custom theme tokens extending shadcn design system */
+:root {
+  --level-normal: 51 100 52;    /* normal (green) from LEVEL_COLORS */
+  --level-urgent: 239 68 68;    /* urgent (red) from LEVEL_COLORS */
+  --level-attention: 250 170 34; /* attention (amber) from LEVEL_COLORS */
+}
+
+/* Dark mode extends these via prefers-color-scheme */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --level-normal: 34 197 94;      /* lightened green for dark */
+    --level-urgent: 248 113 113;   /* lightened red for dark */
+    --level-attention: 250 204 138; /* lightened amber for dark */
+  }
+}
