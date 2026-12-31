@@ -234,6 +234,10 @@ class HomealarmConfig extends HTMLElement {
     }
     this._version = payload.config_version;
     this._error = null;
+    // Mirror the server state: the daemon re-resolves the discovered rooms
+    // the instant the config is swapped, so a refetch shows an un-ignored
+    // room back as a tile (and an ignored one as a block) right away.
+    await this._refetch();
     this._render();
   }
 
@@ -827,8 +831,18 @@ class HomealarmConfig extends HTMLElement {
       const areaId = input.dataset.room;
       return this._save((form) => {
         const next = new Set(form.ignoreRooms || []);
-        if (input.checked) next.add(areaId);
-        else next.delete(areaId);
+        if (input.checked) {
+          next.add(areaId);
+        } else {
+          next.delete(areaId);
+          // Un-ignoring must bring the room back even though the server's
+          // discovered list dropped it while ignored: re-add it to the local
+          // room list so a tile renders immediately (the post-save refetch
+          // later replaces the placeholder name with the real one).
+          if (!form.rooms.some((room) => room.id === areaId)) {
+            form.rooms.push({ id: areaId, name: areaId });
+          }
+        }
         form.ignoreRooms = [...next];
       });
     }
