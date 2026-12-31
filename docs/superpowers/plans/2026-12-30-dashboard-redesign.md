@@ -385,7 +385,7 @@ Expected: FAIL.
 
 - [ ] **Step 3: Implement**
 
-In `_render`, after `_renderNowLine`, when `this._configData.sensors.length === 0`, append a `div.hint` with that text (style: secondary color, 13px). Bump `config.yaml` `version: "0.1.9"` → `version: "0.2.0"`. Add one README line: the sidebar page has Dashboard and Settings tabs; first boot adopts discovered presence sensors.
+In `_render`, after `_renderNowLine`, when `this._configData.sensors.length === 0`, append a `div.hint` with that text (style: secondary color, 13px). Bump `config.yaml` `version: "0.1.9"` → `version: "0.1.10"`. Add one README line: the sidebar page has Dashboard and Settings tabs; first boot adopts discovered presence sensors.
 
 - [ ] **Step 4: Run the full suites**
 
@@ -396,5 +396,5 @@ Expected: all PASS.
 
 ```bash
 git add card/homealarm-card.js tests/card.test.js config.yaml README.md
-git commit -m "Empty-state hint, 0.2.0 bump, README tab note"
+git commit -m "Empty-state hint, 0.1.10 bump, README tab note"
 ```

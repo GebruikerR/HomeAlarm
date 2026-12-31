@@ -69,4 +69,4 @@ under HA's dark theme.
   substring; "show all entities" checkbox reveals the rest.
 - Dark theme via `@media (prefers-color-scheme: dark)` overriding the page's
   CSS variables; cards already read variables with fallbacks.
-- Add-on version bump 0.1.9 → 0.2.0 with this change.
+- Add-on version bump 0.1.9 → 0.1.10 with this change (patch bump per the repo's convention; the version is the maintainer's call, not the plan's).
