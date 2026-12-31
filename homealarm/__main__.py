@@ -358,13 +358,18 @@ def _seed_default_config(config_path: Path) -> None:
 
 
 def adopt_sensors_at_startup(config_path: Path, config: Config,
-                             ha_base: str, ha_token: str) -> Config:
+                             ha_base: str, ha_token: str,
+                             first_boot: bool = False) -> Config:
     """Adopt discovered presence sensors when the config has none.
 
     First boot with an empty config would otherwise show every room tile as
-    "no sensor"; here discovery fills the sensors and the new config is
-    written to `config_path`. Returns the config unchanged when sensors are
-    already configured or discovery finds nothing to adopt or fails.
+    "no sensor"; here discovery fills the sensors in memory. The adopted
+    sensors are persisted to `config_path` only on a true first boot
+    (`first_boot=True`, i.e. the daemon seeded the file this run): an app
+    update must never change the config of an existing install, so an
+    existing file is never rewritten by startup. Returns the config
+    unchanged when sensors are already configured or discovery finds
+    nothing to adopt or fails.
     """
     if config.sensors:
         return config
@@ -377,10 +382,16 @@ def adopt_sensors_at_startup(config_path: Path, config: Config,
     adopted = adopt_presence_sensors(config, discovery)
     if adopted is None:
         return config
-    config_path.parent.mkdir(parents=True, exist_ok=True)
-    config_path.write_text(
-        yaml.safe_dump(dump_config(adopted), sort_keys=False), encoding="utf-8")
-    log.info("adopted %d presence sensors from discovery", len(adopted.sensors))
+    if first_boot:
+        config_path.parent.mkdir(parents=True, exist_ok=True)
+        config_path.write_text(
+            yaml.safe_dump(dump_config(adopted), sort_keys=False),
+            encoding="utf-8")
+        log.info("adopted %d presence sensors from discovery",
+                 len(adopted.sensors))
+    else:
+        log.info("adopted %d presence sensors from discovery in memory; "
+                 "leaving %s untouched", len(adopted.sensors), config_path)
     return adopted
 
 
@@ -395,7 +406,11 @@ def main(argv: list[str] | None = None) -> int:
         or os.environ.get("HOMEALARM_CONFIG")
         or DEFAULT_CONFIG_PATH
     )
-    if not config_path.exists():
+    # True first boot: the file does not exist yet, so the daemon seeds it
+    # below and adoption may persist. Any existing file (an update of a
+    # running install) must never be rewritten by startup.
+    first_boot = not config_path.exists()
+    if first_boot:
         _seed_default_config(config_path)
     config = load_config(config_path)
     ha_token = os.environ.get("HA_TOKEN", "")
@@ -406,7 +421,8 @@ def main(argv: list[str] | None = None) -> int:
         log.warning("no HA base URL answered; falling back to %s", ha_base)
     else:
         log.info("HA base URL resolved to %s", ha_base)
-    config = adopt_sensors_at_startup(config_path, config, ha_base, ha_token)
+    config = adopt_sensors_at_startup(config_path, config, ha_base, ha_token,
+                                      first_boot=first_boot)
     ha = HAClient(ha_base, ha_token)
     store = Store(
         Path(args.db) if args.db else config_path.parent / "homealarm.db"

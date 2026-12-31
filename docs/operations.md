@@ -105,6 +105,41 @@ refetches the restored config. To back up, copy the two files somewhere safe
 (the daemon keeps writing to them, so a plain file copy between polls is
 fine for this workload).
 
+## Config compatibility (update safety)
+
+There is at least one working install in the field. An app update must
+never change, reject, or corrupt the config an install already carries.
+The rules below are enforced by tests; changing the config format means
+updating those tests deliberately, not by accident.
+
+1. **Startup never writes an existing config.** The daemon writes
+   `homealarm.yaml` in exactly two situations: first boot, when the file
+   does not exist yet (it seeds a default), and when the user edits via
+   the API or the visual editor. Startup sensor adoption only happens in
+   memory for an existing install, so an update can never rewrite,
+   reformat, or strip comments from the file
+   (`test_adopt_at_startup_never_rewrites_an_existing_config`).
+2. **Schema changes are additive only.** New fields must be optional with
+   a sensible default so old configs keep loading. Never make an existing
+   field required. Renames or removals must keep a load-time alias so an
+   old config still loads after the update.
+3. **Never tighten validation so an old config fails to load.** A config
+   that loaded in the previous version must load in the next one; if a
+   value becomes obsolete, migrate it or warn — never crash the daemon at
+   startup. Unknown top-level keys are ignored on load (pinned by
+   `test_unknown_top_level_keys_are_ignored`); note they are dropped on
+   write-back, because the daemon owns the whole file.
+4. **The installed format is pinned.** `tests/test_config_compat.py`
+   carries a golden copy of a field install's config (comments, the
+   optional `attention` level, hand-written rules) and asserts it loads
+   and round-trips stably. Treat a change to those tests as a config
+   format change: update the fixture on purpose and bump the add-on
+   version.
+5. **Add-on options follow the same rule.** In the add-on manifest
+   (`config.yaml`) keep schema fields optional (`str?`) and listed under
+   `options:`, so an update never invalidates the options an install
+   already has.
+
 ## Daemon knobs
 
 - `HOMEALARM_API_TOKEN` — bearer token for write endpoints (default

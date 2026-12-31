@@ -463,13 +463,14 @@ def test_seed_default_config_writes_valid_config(tmp_path):
     assert dump_config(config) == yaml.safe_load(
         path.read_text(encoding="utf-8"))
 
-def test_adopt_at_startup_writes_config_when_empty(tmp_path, monkeypatch):
+def test_adopt_at_startup_writes_config_on_first_boot(tmp_path, monkeypatch):
     monkeypatch.setattr("homealarm.__main__.discover", lambda base, token: Discovery(
         rooms={"kitchen": Area("kitchen", "Keuken")},
         sensor_area={"binary_sensor.presencekitchen": "kitchen"}))
     path = tmp_path / "homealarm.yaml"
     config = config_from_dict({"levels": ["normal"]})
-    out = adopt_sensors_at_startup(path, config, "http://ha", "tok")
+    out = adopt_sensors_at_startup(path, config, "http://ha", "tok",
+                                   first_boot=True)
     assert [s.entity_id for s in out.sensors] == ["binary_sensor.presencekitchen"]
     assert "binary_sensor.presencekitchen" in path.read_text(encoding="utf-8")
 
@@ -482,3 +483,28 @@ def test_adopt_at_startup_leaves_existing_config_alone(tmp_path, monkeypatch):
                                "sensors": [{"entity": "binary_sensor.a_presence"}]})
     out = adopt_sensors_at_startup(path, config, "http://ha", "tok")
     assert out is config and not path.exists()
+
+
+def test_adopt_at_startup_never_rewrites_an_existing_config(tmp_path,
+                                                            monkeypatch):
+    """An app update must not change the config of an existing install.
+
+    A pre-existing config without sensors (the update scenario) must stay
+    byte-identical across startup: adoption may happen in memory so the
+    dashboard still works, but the file is only ever written on a true
+    first boot, which the caller signals with first_boot=True.
+    """
+    monkeypatch.setattr("homealarm.__main__.discover", lambda base, token: Discovery(
+        rooms={"kitchen": Area("kitchen", "Keuken")},
+        sensor_area={"binary_sensor.presencekitchen": "kitchen"}))
+    path = tmp_path / "homealarm.yaml"
+    original = ("# my install, do not touch\n"
+                "levels: [normal, urgent]\n\n"
+                "sensors: []\n")
+    path.write_text(original, encoding="utf-8")
+    config = load_config(path)
+    out = adopt_sensors_at_startup(path, config, "http://ha", "tok")
+    # the dashboard still works: adoption happened in memory
+    assert [s.entity_id for s in out.sensors] == ["binary_sensor.presencekitchen"]
+    # but the file on disk is untouched
+    assert path.read_text(encoding="utf-8") == original
