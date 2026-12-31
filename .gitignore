@@ -10,3 +10,7 @@ homealarm.db
 # Local test/dev leftovers: scratch files and logs never belong in git
 .tmp_*
 *.log
+
+# Build outputs
+ui/dist/
+

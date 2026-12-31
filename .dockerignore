@@ -9,3 +9,5 @@ node_modules/
 *.log
 homealarm.yaml
 .env
+ui/node_modules
+ui/dist
