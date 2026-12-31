@@ -1,0 +1,17 @@
+# SDD ledger — plan: docs/superpowers/plans/2026-12-31-react-standalone-dashboard.md
+
+## Pre-flight Interface Scan
+
+| From task | To task | What one produces | What other consumes |
+|-----------|---------|-------------------|---------------------|
+| 3 | 4 | `ui/src/types.ts` (STATE, CONFIG, etc.), `ui/src/api.ts` functions (`fetchState`, `saveRule`, etc.) | `ui/src/components/*` use types from task 3 |
+
+No conflicts detected. All dependencies are forward-only (Task 4 depends on Task 3, not vice versa).
+
+## Task Progression
+
+- Task 1: complete (Task 1: Daemon Static File Serving)
+- Task 2: [pending] UI Scaffold  
+- Task 3: [pending] API Client & Hooks
+- Task 4: [pending] Dashboard Components
+- Task 5: [pending] Docker/CI/Docs

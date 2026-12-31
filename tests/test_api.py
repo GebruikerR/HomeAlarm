@@ -513,3 +513,125 @@ def test_index_page_has_tabs_panes_and_dark_theme(env):
     # without an explicit color-scheme the UA keeps form controls and
     # buttons on the light palette (white fields, black text) in dark mode
     assert "color-scheme: light dark" in html
+
+
+# --- UI directory serving tests (Task 1: Daemon UI support) ---
+
+@pytest.fixture
+def ui_env(tmp_path):
+    """Fixture that provides a daemon with UI dir enabled."""
+    ui_dir = tmp_path / "ui" / "dist"
+    ui_dir.mkdir(parents=True)
+    (ui_dir / "index.html").write_text(
+        '<!doctype html><html><head><title>React App</title></head><body>'
+        '__API_TOKEN__ placeholder here</body></html>',
+        encoding="utf-8"
+    )
+    (ui_dir / "assets").mkdir()
+    (ui_dir / "assets" / "app.js").write_text("console.log('app');", encoding="utf-8")
+    (ui_dir / "assets" / "style.css").write_text("body {}", encoding="utf-8")
+
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(CONFIG_YAML, encoding="utf-8")
+    config = load_config(config_path)
+    store = Store(tmp_path / "homealarm.db")
+    sensor_room = {
+        "binary_sensor.fp2_bedroom": "bedroom",
+        "binary_sensor.fp2_bathroom": "bathroom",
+        "binary_sensor.fp300_living": "living",
+    }
+    tracker = PresenceTracker(config, sensor_room)
+    card_dir = tmp_path / "card"
+    card_dir.mkdir()
+    (card_dir / "homealarm-card.js").write_text("// card\n", encoding="utf-8")
+    server = serve(
+        "127.0.0.1", 0, "tok", store, config, tracker,
+        config_path=config_path, card_dir=card_dir, ui_dir=ui_dir,
+    )
+    server.rooms = {
+        "bedroom": Room("bedroom", "Bedroom"),
+        "bathroom": Room("bathroom", "Bathroom"),
+        "living": Room("living", "Living room"),
+    }
+    server.sensor_room = dict(sensor_room)
+    yield SimpleNamespace(
+        server=server,
+        store=store,
+        config=config,
+        tracker=tracker,
+        config_path=config_path,
+        card_dir=card_dir,
+        ui_dir=ui_dir,
+        base=f"http://127.0.0.1:{server.server_address[1]}",
+    )
+    server.shutdown()
+    server.server_close()
+
+
+def test_ui_index_serves_ui_html_with_token_substituted(ui_env):
+    """When ui_dir is set and index.html exists, GET / serves it with token substituted."""
+    with urllib.request.urlopen(ui_env.base + "/", timeout=5) as response:
+        assert response.status == 200
+        html = response.read().decode("utf-8")
+    assert "__API_TOKEN__" not in html
+    assert "React App" in html
+
+
+def test_ui_classic_serves_legacy_html(ui_env):
+    """The /classic route serves the legacy INDEX_HTML."""
+    with urllib.request.urlopen(ui_env.base + "/classic", timeout=5) as response:
+        assert response.status == 200
+        html = response.read().decode("utf-8")
+    # legacy page has the old dashboard structure
+    assert "Home Alarm" in html
+    assert "<homealarm-card>" in html
+
+
+def test_ui_static_asset_served_with_content_type(ui_env):
+    """Static assets under ui_dir are served with correct Content-Type."""
+    with urllib.request.urlopen(ui_env.base + "/assets/app.js", timeout=5) as response:
+        assert response.status == 200
+        assert response.headers["Content-Type"] == "application/javascript"
+    with urllib.request.urlopen(ui_env.base + "/assets/style.css", timeout=5) as response:
+        assert response.status == 200
+        assert response.headers["Content-Type"] == "text/css"
+
+
+def test_ui_static_asset_traversal_blocked(ui_env):
+    """Path traversal attempts to escape ui_dir must return 404."""
+    status, body = _request(ui_env.base, "/assets/../../config.yaml")
+    assert status == 404
+
+
+def test_ui_missing_index_falls_back_to_legacy(tmp_path):
+    """When ui_dir has no index.html, the daemon serves the legacy INDEX_HTML."""
+    ui_dir = tmp_path / "ui" / "dist"
+    ui_dir.mkdir(parents=True)
+    # Don't create index.html - it should fall back to legacy
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(CONFIG_YAML, encoding="utf-8")
+    config = load_config(config_path)
+    store = Store(tmp_path / "homealarm.db")
+    sensor_room = {
+        "binary_sensor.fp2_bedroom": "bedroom",
+        "binary_sensor.fp2_bathroom": "bathroom",
+        "binary_sensor.fp300_living": "living",
+    }
+    tracker = PresenceTracker(config, sensor_room)
+    card_dir = tmp_path / "card"
+    card_dir.mkdir()
+    (card_dir / "homealarm-card.js").write_text("// card\n", encoding="utf-8")
+    server = serve(
+        "127.0.0.1", 0, "tok", store, config, tracker,
+        config_path=config_path, card_dir=card_dir, ui_dir=ui_dir,
+    )
+    server.rooms = {"bedroom": Room("bedroom", "Bedroom")}
+    server.sensor_room = sensor_room
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        with urllib.request.urlopen(base + "/", timeout=5) as response:
+            html = response.read().decode("utf-8")
+        assert "Home Alarm" in html  # legacy title
+    finally:
+        server.shutdown()
+        server.server_close()

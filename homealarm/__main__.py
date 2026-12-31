@@ -327,9 +327,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
                         help="SQLite path (default: homealarm.db next to "
                              "the config file)")
     parser.add_argument(
-        "--poll-interval", type=float,
-        default=float(os.environ.get("HOMEALARM_POLL_INTERVAL",
-                                     DEFAULT_POLL_INTERVAL)),
+        "--ui-dir", dest="ui_dir", default=None,
+        help="Path to React app build directory (ui/dist). If omitted, auto-detected from current working directory."
     )
     return parser.parse_args(argv)
 
@@ -434,7 +433,7 @@ def main(argv: list[str] | None = None) -> int:
         args.host, args.port,
         os.environ.get("HOMEALARM_API_TOKEN", DEFAULT_API_TOKEN),
         store, config, tracker,
-        config_path=config_path, ha=ha, card_dir=card_dir,
+        config_path=config_path, ha=ha, card_dir=card_dir, ui_dir=args.ui_dir,
     )
     daemon = AlarmDaemon(config, ha, store, notifiers, api=api)
     log.info("homealarm daemon serving %s:%s with config %s",
