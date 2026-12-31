@@ -273,6 +273,36 @@ test("test_card_renders_sensor_rooms_from_discovery_payload", () => {
     "the current room tile itself carries the dot");
 });
 
+test("test_room_panel_history_newest_first", () => {
+  // The API returns the day ascending; "Today in this room" must show the
+  // most recent visit first, like the activity pane.
+  const configData = {
+    rooms: { bedroom: { name: "Bedroom" } },
+    sensors: [], rules: [], levels: ["normal"], sensor_room: {},
+  };
+  const state = {
+    current_room: null, since: null, room_last_seen: {},
+    occupied_rooms: [], target_counts: {}, multi_person: false,
+    paused: false, alarms: [], config_version: 1,
+  };
+  const el = makeCard(configData, state);
+  el._timeline = [
+    { ts: "2026-12-29T08:00:00", room: "bedroom", zone: null, kind: "enter" },
+    { ts: "2026-12-29T08:10:00", room: "bedroom", zone: null, kind: "leave" },
+    { ts: "2026-12-29T09:00:00", room: "bedroom", zone: null, kind: "enter" },
+    { ts: "2026-12-29T09:05:00", room: "bedroom", zone: null, kind: "leave" },
+  ];
+  el._expandedRoom = "bedroom";
+  el._render();
+  const rows = descendants(el.shadowRoot)
+    .filter((e) => e.className === "state-line"
+      && / – .* · /.test(e.textContent))
+    .map((e) => e.textContent);
+  assert.equal(rows.length, 2);
+  assert.ok(rows[0].includes("09:00"), "newest visit first, got: " + rows[0]);
+  assert.ok(rows[1].includes("08:00"), "older visit below, got: " + rows[1]);
+});
+
 test("test_post_sends_bearer_token", async () => {
   let seenInit = null;
   const realFetch = globalThis.fetch;
