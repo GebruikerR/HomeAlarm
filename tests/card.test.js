@@ -46,6 +46,7 @@ class FakeElement {
   get innerHTML() { return this._html; }
   set innerHTML(v) { this._html = String(v); }
   appendChild(child) { this.children.push(child); return child; }
+  setAttribute(name, value) { this[name] = value; }
   querySelector() { return null; }
   querySelectorAll() { return []; }
 }
@@ -207,11 +208,14 @@ test("test_card_renders_sensor_rooms_from_discovery_payload", () => {
     rooms: {
       bedroom: { name: "Bedroom" },
       kitchen: { name: "Kitchen" },
+      hall: { name: "Hall" },
     },
     sensors: [
       { entity: "binary_sensor.fp2_bedroom", room: "bedroom",
         zones: ["bed"], count_people: true },
       { entity: "binary_sensor.fp2_kitchen", room: null,
+        zones: [], count_people: false },
+      { entity: "binary_sensor.fp2_hall", room: "hall",
         zones: [], count_people: false },
     ],
     rules: [],
@@ -219,10 +223,10 @@ test("test_card_renders_sensor_rooms_from_discovery_payload", () => {
     sensor_room: { "binary_sensor.fp2_bedroom": "bedroom" },
   };
   const state = {
-    current_room: null,
-    since: null,
+    current_room: "hall",
+    since: "2026-12-29T08:00:00",
     room_last_seen: {},
-    occupied_rooms: ["bedroom"],
+    occupied_rooms: ["bedroom", "hall"],
     target_counts: {},
     multi_person: false,
     paused: false,
@@ -233,9 +237,10 @@ test("test_card_renders_sensor_rooms_from_discovery_payload", () => {
   el._render();
   const tiles = descendants(el.shadowRoot)
     .filter((e) => e.tagName === "BUTTON" && e.className === "tile");
-  assert.equal(tiles.length, 2);
+  assert.equal(tiles.length, 3);
   const bedroom = tiles.find((t) => t.dataset.room === "bedroom");
   const kitchen = tiles.find((t) => t.dataset.room === "kitchen");
+  const hall = tiles.find((t) => t.dataset.room === "hall");
   // The bedroom sensor resolves through the payload's `room` field: the
   // tile keeps presence status and its zone chip, and is not disabled.
   assert.ok(!bedroom.classList.contains("disabled"));
@@ -251,6 +256,20 @@ test("test_card_renders_sensor_rooms_from_discovery_payload", () => {
   const kitchenStatus = descendants(kitchen)
     .find((e) => e.className === "status");
   assert.equal(kitchenStatus.textContent, "no sensor");
+  // Every tile carries a presence dot: current room, occupied room, and
+  // the sensorless room each render their own class.
+  const dots = descendants(el.shadowRoot)
+    .filter((e) => e.classList && e.classList.contains("dot"));
+  assert.equal(dots.length, 3);
+  assert.ok(dots.some((d) => d.classList.contains("current")),
+    "current room tile has a current dot");
+  assert.ok(dots.some((d) => d.classList.contains("empty")),
+    "sensorless room tile has an empty dot");
+  assert.ok(dots.some((d) => d.classList.contains("occupied")),
+    "occupied room tile has an occupied dot");
+  assert.ok(descendants(hall).some((e) => e.classList
+    && e.classList.contains("dot")),
+    "the current room tile itself carries the dot");
 });
 
 test("test_post_sends_bearer_token", async () => {

@@ -81,41 +81,52 @@ const STYLE = `
 .layout { display: grid; grid-template-columns: 1fr; gap: 12px; }
 .room-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 8px; }
-.tile { border: 2px solid #d0d0d0; border-radius: 8px; padding: 8px; cursor: pointer;
-  background: transparent; text-align: left; }
+.tile { border: 2px solid var(--divider-color, #d0d0d0); border-radius: 8px;
+  padding: 8px; cursor: pointer; background: transparent; text-align: left; }
 .tile.current { border-color: #03a9f4; background: rgba(3, 169, 244, 0.08); }
 .tile.muted { opacity: 0.65; }
 .tile.disabled { opacity: 0.4; cursor: default; }
-.tile .name { font-weight: 600; font-size: 14px; }
+.tile .name { font-weight: 600; font-size: 14px; display: flex;
+  align-items: center; gap: 6px; }
+.tile .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.dot.current { background: #03a9f4; }
+.dot.occupied { background: #3fb27f; }
+.dot.empty { background: var(--secondary-text-color, #9e9e9e); }
 .tile .status { font-size: 12px; margin-top: 2px; }
 .tile .zones { margin-top: 4px; display: flex; gap: 4px; flex-wrap: wrap; }
-.chip { display: inline-block; border: 1px solid #9e9e9e; border-radius: 10px;
-  padding: 1px 8px; font-size: 11px; background: transparent; color: inherit; }
+.chip { display: inline-block; border: 1px solid var(--secondary-text-color, #9e9e9e);
+  border-radius: 999px; padding: 1px 8px; font-size: 11px; background: transparent;
+  color: inherit; }
 .chip.active { background: #03a9f4; border-color: #03a9f4; color: #fff; }
-.panel { border: 1px solid #d0d0d0; border-radius: 8px; padding: 10px; margin-top: 8px; }
+.panel { border: 1px solid var(--divider-color, #d0d0d0); border-radius: 8px;
+  padding: 10px; margin-top: 8px; }
 .panel h3 { margin: 0 0 6px; font-size: 15px; }
 .panel .state-line { font-size: 13px; margin-bottom: 8px; }
 .rule-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
-  padding: 6px 0; border-top: 1px solid #eee; font-size: 13px; }
+  padding: 6px 0; border-top: 1px solid var(--divider-color, #eee); font-size: 13px; }
 .rule-row select, .rule-row input[type="text"], .rule-row input[type="number"] {
   font: inherit; font-size: 12px; padding: 2px 4px; }
 .rule-row input[type="number"] { width: 56px; }
 .rule-row label { display: flex; gap: 3px; align-items: center; font-size: 12px; }
 .rule-row .remove { margin-left: auto; }
 button { font: inherit; }
-.btn { border: 1px solid #9e9e9e; border-radius: 6px; background: transparent;
-  color: inherit; padding: 3px 10px; font-size: 12px; cursor: pointer; }
+.btn { border: 1px solid var(--secondary-text-color, #9e9e9e); border-radius: 6px;
+  background: transparent; color: inherit; padding: 3px 10px; font-size: 12px;
+  cursor: pointer; }
 .btn.remove { color: #b00020; border-color: #b00020; }
 .filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .filters .chip { cursor: pointer; }
 .filters .chip.on { background: #03a9f4; border-color: #03a9f4; color: #fff; }
-.timeline { max-height: 320px; overflow-y: auto; border-top: 1px solid #eee; }
+.timeline { max-height: 320px; overflow-y: auto;
+  border-top: 1px solid var(--divider-color, #eee); }
 .tl-row { display: flex; gap: 8px; align-items: baseline; padding: 4px 2px;
-  font-size: 13px; border-bottom: 1px solid #f2f2f2; }
-.tl-row .time { font-variant-numeric: tabular-nums; color: #666; min-width: 44px; }
+  font-size: 13px; border-bottom: 1px solid var(--divider-color, #f2f2f2); }
+.tl-row .time { font-variant-numeric: tabular-nums;
+  color: var(--secondary-text-color, #666); min-width: 44px; }
 .tl-row.alarm { font-weight: 600; }
 .tl-row .paused { color: #b26a00; font-weight: 400; font-size: 11px; }
-.tl-row .cleared { color: #666; font-weight: 400; font-size: 11px; }
+.tl-row .cleared { color: var(--secondary-text-color, #666); font-weight: 400;
+  font-size: 11px; }
 .history h3 { font-size: 14px; margin: 10px 0 4px; }
 .section-title { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
 @container homealarm (min-width: 900px) {
@@ -456,7 +467,10 @@ class HomealarmCard extends HTMLElement {
     if (severity) tile.style.borderColor = levelColor(severity, this._configData.levels);
     if (!sensors.length) {
       tile.classList.add("disabled");
-      tile.appendChild(this._el("div", "name", name));
+      const nameRow = this._el("div", "name");
+      nameRow.appendChild(this._el("span", "dot empty"));
+      nameRow.appendChild(this._el("span", null, name));
+      tile.appendChild(nameRow);
       tile.appendChild(this._el("div", "status", "no sensor"));
       return tile;
     }
@@ -464,7 +478,12 @@ class HomealarmCard extends HTMLElement {
     const occupied = state.occupied_rooms.includes(room);
     if (isCurrent) tile.classList.add("current");
     else if (!occupied) tile.classList.add("muted");
-    tile.appendChild(this._el("div", "name", name));
+    const dotClass = isCurrent ? "dot current"
+      : occupied ? "dot occupied" : "dot empty";
+    const nameRow = this._el("div", "name");
+    nameRow.appendChild(this._el("span", dotClass));
+    nameRow.appendChild(this._el("span", null, name));
+    tile.appendChild(nameRow);
     const status = this._el("div", "status");
     if (isCurrent && state.since) {
       status.appendChild(document.createTextNode(`since ${formatSince(state.since, new Date())} · `));
