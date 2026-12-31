@@ -60,6 +60,26 @@ at the local daemon) and live reload with `livereload`, see
 - The add-on's `run.sh` copies `card/*.js` into HA's `www` at container
   start — the add-on never reads the repo's card files at runtime.
 
+## Version bumps — never do them yourself
+
+The `version:` field in `config.yaml` (the add-on manifest), git tags, and
+GitHub releases are **the user's decision, never an agent's**. Do not bump
+a version, create a tag, or cut a release on your own initiative — not as a
+"finishing touch", not to complete a task, not even when asked to
+"push and release" without a version being named. This repo has no release
+automation (CI only); releases are made manually on GitHub, which makes the
+user's intent the only safe trigger.
+
+Instead:
+
+1. State clearly in chat what the pending changes warrant (e.g. "this is a
+   patch-worthy fix — propose 0.1.12") and why.
+2. Wait for the user's explicit confirmation of a version number.
+3. Only then edit `config.yaml`, tag, or create the release.
+
+If the user asks for a release or push without naming a version, ask which
+version they want before touching anything.
+
 ## Conventions
 
 - Commit messages: imperative summary; prefix `[skip ci]` for
