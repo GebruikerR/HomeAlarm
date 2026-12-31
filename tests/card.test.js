@@ -308,9 +308,10 @@ test("test_room_panel_history_newest_first", () => {
   assert.deepEqual(histories[0].children.map((c) => c.textContent), rows);
 });
 
-test("test_room_panel_history_shows_only_five_most_recent", () => {
-  // A day with many visits must not flood the panel: only the 5 most
-  // recent segments render, newest first.
+test("test_room_panel_history_keeps_all_segments", () => {
+  // A day with many visits must not flood the panel, but nothing is
+  // dropped: every segment renders, newest first; the CSS cap (~5 rows)
+  // plus overflow makes the rest reachable by scrolling.
   const configData = {
     rooms: { bedroom: { name: "Bedroom" } },
     sensors: [], rules: [], levels: ["normal"], sensor_room: {},
@@ -334,20 +335,18 @@ test("test_room_panel_history_shows_only_five_most_recent", () => {
     .filter((e) => e.className === "state-line"
       && / – .* · /.test(e.textContent))
     .map((e) => e.textContent);
-  assert.equal(rows.length, 5);
+  assert.equal(rows.length, 7, "all 7 visits render, none dropped");
   assert.ok(rows[0].includes("14:00"), "newest visit first, got: " + rows[0]);
-  assert.ok(rows[4].includes("10:00"), "fifth-newest last, got: " + rows[4]);
-  assert.ok(!rows.some((r) => r.includes("08:00") || r.includes("09:00")),
-    "older visits are dropped");
+  assert.ok(rows[6].includes("08:00"), "oldest visit last, got: " + rows[6]);
 });
 
 test("test_room_history_list_is_capped_and_scrollable", async () => {
-  // Many visits a day must not stretch the room panel unboundedly: the
-  // history list gets the same capped, scrollable treatment as .timeline.
+  // The visible window fits about 5 rows (.state-line: 13px font + 8px
+  // margin ≈ 24px each); anything beyond scrolls.
   const source = await readFile(
     new URL("../card/homealarm-card.js", import.meta.url), "utf8");
   const rule = source.match(/\.room-history \{[^}]*\}/)[0];
-  assert.match(rule, /max-height: 320px;/);
+  assert.match(rule, /max-height: 120px;/);
   assert.match(rule, /overflow-y: auto;/);
 });
 
