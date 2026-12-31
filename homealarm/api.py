@@ -146,6 +146,10 @@ class ApiServer(ThreadingHTTPServer):
         # pushed by the daemon loop each iteration from the detector
         self.multi_person = False
         self.paused = False
+        # set by the daemon to re-adopt + re-resolve rooms the instant a
+        # POST /config swaps the config, so GET /config reflects the new
+        # ignore_rooms without waiting for the next poll's discovery refresh
+        self.on_config_swap = None
 
     def _resolve_safe(self, suffix: str) -> Path | None:
         """Return the safe, resolved path under ui_dir, or None if traversal attempted."""
@@ -282,6 +286,8 @@ class ApiServer(ThreadingHTTPServer):
             return 400, {"error": str(error)}
         self.config = new_config
         self._persist_and_bump()
+        if self.on_config_swap is not None:
+            self.on_config_swap(self.config)
         return 200, {"config_version": self.store.config_version()}
 
     def _persist_and_bump(self) -> None:

@@ -441,6 +441,9 @@ def main(argv: list[str] | None = None) -> int:
         config_path=config_path, ha=ha, card_dir=card_dir, ui_dir=args.ui_dir,
     )
     daemon = AlarmDaemon(config, ha, store, notifiers, api=api)
+    # Re-resolve rooms the instant a POST /config swaps the config so the
+    # editor's post-save refetch (and any reload) sees the new ignore_rooms.
+    daemon.api.on_config_swap = daemon._adopt_config
     log.info("homealarm daemon serving %s:%s with config %s",
              args.host, args.port, config_path)
     daemon.run(args.poll_interval)

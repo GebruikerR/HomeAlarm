@@ -11,6 +11,7 @@ import yaml
 
 from homealarm.api import serve
 from homealarm.config import Room, load_config
+from homealarm.discovery import Area, Discovery, resolve_rooms
 from homealarm.state import PresenceTracker
 from homealarm.store import Store
 
@@ -334,6 +335,51 @@ def test_post_config_round_trips_ignore_rooms_and_drops_rooms(env):
     assert "rooms" not in saved
     status, body = _request(env.base, "/config")
     assert body["config"]["ignore_rooms"] == ["guest"]
+
+
+def test_post_config_unignore_reincludes_room_immediately(env):
+    # Un-ignoring a room must show it back on the very next GET /config, not
+    # only after the next poll's discovery refresh: the daemon re-resolves
+    # rooms the instant POST /config swaps the config (on_config_swap).
+    server = env.server
+    discovery = Discovery(
+        rooms={
+            "bedroom": Area("bedroom", "Bedroom"),
+            "bathroom": Area("bathroom", "Bathroom"),
+        },
+        sensor_area={
+            "binary_sensor.fp2_bedroom": "bedroom",
+            "binary_sensor.fp2_bathroom": "bathroom",
+        },
+    )
+
+    def swap(config):
+        server.config = config
+        rooms, sensor_room = resolve_rooms(config, discovery)
+        server.rooms = rooms
+        server.sensor_room = sensor_room
+
+    server.on_config_swap = swap
+
+    status, body = _request(env.base, "/config", token="tok")
+    cfg = body["config"]
+    cfg["ignore_rooms"] = ["bedroom"]
+    status, body = _request(env.base, "/config", method="POST", token="tok",
+                            body={"config": cfg,
+                                  "config_version": body["config_version"]})
+    assert status == 200
+    status, body = _request(env.base, "/config", token="tok")
+    assert "bedroom" not in body["config"]["rooms"]
+
+    status, body = _request(env.base, "/config", token="tok")
+    cfg = body["config"]
+    cfg["ignore_rooms"] = []
+    status, body = _request(env.base, "/config", method="POST", token="tok",
+                            body={"config": cfg,
+                                  "config_version": body["config_version"]})
+    assert status == 200
+    status, body = _request(env.base, "/config", token="tok")
+    assert "bedroom" in body["config"]["rooms"]
 
 
 def test_get_config_includes_discovered_rooms(env):
