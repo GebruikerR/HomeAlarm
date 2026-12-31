@@ -10,6 +10,7 @@ import { Filters, type FiltersState } from "./Filters";
 import { RoomGrid } from "./RoomGrid";
 import { RoomPanel } from "./RoomPanel";
 import { Timeline } from "./Timeline";
+import { Alert, AlertDescription } from "./ui/alert";
 
 function errMsg(e: unknown): string {
   const err = e as { status?: number; body?: { error?: string } };
@@ -105,7 +106,11 @@ export function Dashboard() {
 
   return (
     <div>
-      {error && <div className="mb-2 text-sm text-level-urgent">{error}</div>}
+      {error && (
+        <Alert variant="destructive" className="mb-2">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      )}
       {state.multi_person && <Banner state={state} />}
       <div className="mb-3 text-sm">
         {state.current_room && state.since ? (

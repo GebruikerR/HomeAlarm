@@ -1,15 +1,25 @@
 import { formatDuration } from "../format";
 
-const LEVEL_VARS: Record<string, string> = {
-  normal: "rgb(var(--level-normal))",
-  urgent: "rgb(var(--level-urgent))",
-  attention: "rgb(var(--level-attention))",
+// Alarm level accents map to the semantic level tokens defined in
+// index.css; unknown (custom) levels fall back to neutral tokens.
+const LEVEL_RING: Record<string, string> = {
+  normal: "ring-level-normal",
+  urgent: "ring-level-urgent",
+  attention: "ring-level-attention",
 };
 
-export function levelColor(level: string, levels?: string[]): string {
-  if (LEVEL_VARS[level]) return LEVEL_VARS[level];
-  const index = levels ? levels.indexOf(level) : -1;
-  return index >= 0 ? `hsl(${(index * 67) % 360} 60% 50%)` : "#8a8a8a";
+const LEVEL_TEXT: Record<string, string> = {
+  normal: "text-level-normal",
+  urgent: "text-level-urgent",
+  attention: "text-level-attention",
+};
+
+export function levelRing(level: string | null | undefined): string {
+  return (level && LEVEL_RING[level]) || "ring-border";
+}
+
+export function levelText(level: string): string {
+  return LEVEL_TEXT[level] || "text-muted-foreground";
 }
 
 export function today(): string {

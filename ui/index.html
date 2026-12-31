@@ -4,6 +4,18 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Home Alarm</title>
+  <script>
+    // Native shadcn dark mode: the .dark class follows the OS scheme.
+    // HA ingress injects no CSS variables, so matchMedia is the switch.
+    (function () {
+      var m = window.matchMedia("(prefers-color-scheme: dark)");
+      function apply() {
+        document.documentElement.classList.toggle("dark", m.matches);
+      }
+      apply();
+      m.addEventListener("change", apply);
+    })();
+  </script>
 </head>
 <body>
   <div id="root"></div>

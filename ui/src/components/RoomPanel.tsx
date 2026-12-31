@@ -7,9 +7,11 @@ import {
 } from "../lib/helpers";
 import type { ConfigPayload, StatePayload, TimelineEvent } from "../types";
 import { Button } from "./ui/button";
+import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "./ui/card";
 import { Checkbox } from "./ui/checkbox";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
+import { Separator } from "./ui/separator";
 import {
   Select,
   SelectContent,
@@ -70,9 +72,9 @@ function RuleRow({
     });
 
   return (
-    <div className="flex flex-wrap items-center gap-2 border-b border-border py-1 last:border-b-0">
+    <div className="flex flex-wrap items-center gap-2 py-2">
       <Select value={parsed.condition} onValueChange={(v) => save({ condition: v })}>
-        <SelectTrigger className="w-36">
+        <SelectTrigger className="w-36" size="sm">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -100,7 +102,7 @@ function RuleRow({
         />
       )}
       <Select value={rule.level} onValueChange={(v) => save({ severity: v })}>
-        <SelectTrigger className="w-28">
+        <SelectTrigger className="w-28" size="sm">
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
@@ -162,51 +164,56 @@ export function RoomPanel({
           : "Empty · never seen";
 
   return (
-    <div className="mt-3 rounded-lg border bg-card p-3 text-card-foreground">
-      <div className="mb-2 flex items-center justify-between">
-        <h3 className="text-sm font-semibold">{name}</h3>
-        <Button variant="ghost" size="sm" onClick={onClose}>
-          Close
+    <Card size="sm" className="mt-3">
+      <CardHeader>
+        <CardTitle>{name}</CardTitle>
+        <CardAction>
+          <Button variant="ghost" size="sm" onClick={onClose}>
+            Close
+          </Button>
+        </CardAction>
+        <CardDescription>{stateLine}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Rules
+        </div>
+        {rules.map((rule, index) => (
+          <div key={`${room}-${index}`}>
+            <RuleRow
+              room={room}
+              index={index}
+              rule={rule}
+              levels={levels}
+              onRuleChange={onRuleChange}
+              onRemoveRule={onRemoveRule}
+            />
+            {index < rules.length - 1 && <Separator />}
+          </div>
+        ))}
+        <Button variant="outline" size="sm" className="mt-2" onClick={() => onAddRule(room)}>
+          Add rule
         </Button>
-      </div>
-      <div className="text-xs text-muted-foreground">{stateLine}</div>
 
-      <div className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        Rules
-      </div>
-      {rules.map((rule, index) => (
-        <RuleRow
-          key={`${room}-${index}`}
-          room={room}
-          index={index}
-          rule={rule}
-          levels={levels}
-          onRuleChange={onRuleChange}
-          onRemoveRule={onRemoveRule}
-        />
-      ))}
-      <Button variant="outline" size="sm" className="mt-2" onClick={() => onAddRule(room)}>
-        Add rule
-      </Button>
-
-      <div className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-        Today in this room
-      </div>
-      {!segments.length && (
-        <div className="text-xs text-muted-foreground">No movement recorded today.</div>
-      )}
-      <div className="max-h-40 overflow-auto">
-        {segments.map((segment, i) => {
-          const dwell = segment.end
-            ? formatDuration(new Date(segment.end).getTime() - new Date(segment.start).getTime())
-            : formatDuration(now.getTime() - new Date(segment.start).getTime());
-          return (
-            <div key={i} className="text-xs text-muted-foreground">
-              {formatSince(segment.start, now)} – {segment.end ? formatSince(segment.end, now) : "now"} · {dwell}
-            </div>
-          );
-        })}
-      </div>
-    </div>
+        <div className="mb-1 mt-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+          Today in this room
+        </div>
+        {!segments.length && (
+          <div className="text-xs text-muted-foreground">No movement recorded today.</div>
+        )}
+        <div className="max-h-40 overflow-auto">
+          {segments.map((segment, i) => {
+            const dwell = segment.end
+              ? formatDuration(new Date(segment.end).getTime() - new Date(segment.start).getTime())
+              : formatDuration(now.getTime() - new Date(segment.start).getTime());
+            return (
+              <div key={i} className="text-xs text-muted-foreground">
+                {formatSince(segment.start, now)} – {segment.end ? formatSince(segment.end, now) : "now"} · {dwell}
+              </div>
+            );
+          })}
+        </div>
+      </CardContent>
+    </Card>
   );
 }

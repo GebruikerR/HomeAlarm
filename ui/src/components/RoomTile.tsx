@@ -1,14 +1,15 @@
-import { cn } from "../lib/utils";
+import { cn } from "cn";
 import { formatDuration, formatSince } from "../format";
 import {
   activeZone,
   highestSeverity,
-  levelColor,
+  levelRing,
   roomName,
   roomSensors,
 } from "../lib/helpers";
 import type { ConfigPayload, StatePayload, TimelineEvent } from "../types";
 import { Badge } from "./ui/badge";
+import { Card, CardContent } from "./ui/card";
 
 interface Props {
   room: string;
@@ -39,41 +40,50 @@ export function RoomTile({ room, config, state, events, now, expanded, onToggle 
         : "never seen";
 
   return (
-    <button
-      type="button"
-      onClick={() => onToggle(room)}
-      style={severity ? { borderColor: levelColor(severity, config.levels) } : undefined}
+    <Card
       className={cn(
-        "rounded-lg border bg-card p-3 text-left text-card-foreground transition-colors",
-        severity && "border-2",
-        isCurrent && "border-primary ring-1 ring-primary",
+        "relative transition-colors",
+        severity && !isCurrent && cn("ring-2", levelRing(severity)),
+        isCurrent && "ring-2 ring-primary",
         !isCurrent && !occupied && sensors.length > 0 && "opacity-60",
         expanded && "ring-1 ring-foreground/30"
       )}
     >
-      <div className="flex items-center gap-2">
-        <span
-          className={cn(
-            "h-3 w-3 shrink-0 rounded-full",
-            isCurrent ? "bg-primary" : occupied ? "bg-green-500" : "bg-gray-400"
-          )}
-        />
-        <span className="text-sm font-semibold">{name}</span>
-      </div>
-      <div className="mt-1 text-xs text-muted-foreground">{status}</div>
-      {zones.length > 0 && (
-        <div className="mt-2 flex flex-wrap gap-1">
-          {zones.map((zone) => (
-            <Badge
-              key={zone}
-              variant={zone === active ? "default" : "outline"}
-              className="text-[10px]"
-            >
-              {zone}
-            </Badge>
-          ))}
+      <button
+        type="button"
+        onClick={() => onToggle(room)}
+        aria-label={`${name}: ${expanded ? "collapse" : "expand"} rules and history`}
+        aria-pressed={expanded}
+        className="absolute inset-0 cursor-pointer outline-none focus-visible:ring-1 focus-visible:ring-ring/50"
+      />
+      <CardContent className="pointer-events-none">
+        <div className="flex items-center gap-2">
+          <span
+            className={cn(
+              "h-2.5 w-2.5 shrink-0 rounded-full",
+              isCurrent
+                ? "bg-primary"
+                : occupied
+                  ? "bg-level-normal"
+                  : "bg-muted-foreground/40"
+            )}
+          />
+          <span className="text-sm font-medium">{name}</span>
         </div>
-      )}
-    </button>
+        <div className="mt-1 text-xs text-muted-foreground">{status}</div>
+        {zones.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {zones.map((zone) => (
+              <Badge
+                key={zone}
+                variant={zone === active ? "default" : "outline"}
+              >
+                {zone}
+              </Badge>
+            ))}
+          </div>
+        )}
+      </CardContent>
+    </Card>
   );
 }

@@ -33,7 +33,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-background text-foreground">
       <div className="mx-auto max-w-6xl p-4">
-        <h1 className="mb-3 text-xl font-bold">Home Alarm</h1>
+        <h1 className="mb-3 font-heading text-lg font-medium">Home Alarm</h1>
         <Tabs defaultValue="dashboard">
           <TabsList>
             <TabsTrigger value="dashboard">Dashboard</TabsTrigger>

@@ -1,5 +1,4 @@
-import { cn } from "../lib/utils";
-import { Button } from "./ui/button";
+import { Toggle } from "./ui/toggle";
 
 export interface FiltersState {
   rooms: string[];
@@ -27,44 +26,35 @@ export function Filters({
   return (
     <div className="mb-2 flex flex-wrap gap-1">
       {rooms.map((room) => (
-        <Button
+        <Toggle
           key={room.id}
           variant="outline"
           size="sm"
-          className={cn(
-            "h-6 rounded-full px-2 text-xs",
-            filters.rooms.includes(room.id) && "border-primary text-primary"
-          )}
-          onClick={() => onToggleRoom(room.id)}
+          pressed={filters.rooms.includes(room.id)}
+          onPressedChange={() => onToggleRoom(room.id)}
         >
           {room.name}
-        </Button>
+        </Toggle>
       ))}
       {levels.map((level) => (
-        <Button
+        <Toggle
           key={level}
           variant="outline"
           size="sm"
-          className={cn(
-            "h-6 rounded-full px-2 text-xs",
-            filters.severities.includes(level) && "border-primary text-primary"
-          )}
-          onClick={() => onToggleSeverity(level)}
+          pressed={filters.severities.includes(level)}
+          onPressedChange={() => onToggleSeverity(level)}
         >
           {level}
-        </Button>
+        </Toggle>
       ))}
-      <Button
+      <Toggle
         variant="outline"
         size="sm"
-        className={cn(
-          "h-6 rounded-full px-2 text-xs",
-          filters.alarmsOnly && "border-primary text-primary"
-        )}
-        onClick={onToggleAlarms}
+        pressed={filters.alarmsOnly}
+        onPressedChange={onToggleAlarms}
       >
         Alarms only
-      </Button>
+      </Toggle>
     </div>
   );
 }
