@@ -1,19 +1,62 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import "tailwindcss";
 
-/* Custom theme tokens extending shadcn design system */
-:root {
-  --level-normal: 51 100 52;    /* normal (green) from LEVEL_COLORS */
-  --level-urgent: 239 68 68;    /* urgent (red) from LEVEL_COLORS */
-  --level-attention: 250 170 34; /* attention (amber) from LEVEL_COLORS */
+/* shadcn theme tokens, mapped into Tailwind v4's color namespace.
+   Dark mode comes from prefers-color-scheme: the HA ingress injects no
+   CSS variables, so the media query is the only reliable switch. */
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
+  --color-level-normal: rgb(var(--level-normal));
+  --color-level-urgent: rgb(var(--level-urgent));
+  --color-level-attention: rgb(var(--level-attention));
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
 }
 
-/* Dark mode extends these via prefers-color-scheme */
+:root {
+  --background: #fafafa;
+  --foreground: #212121;
+  --card: #ffffff;
+  --card-foreground: #212121;
+  --border: rgba(0, 0, 0, 0.12);
+  --input: rgba(0, 0, 0, 0.12);
+  --muted: #f0f0f0;
+  --muted-foreground: #616161;
+  --primary: #03a9f4;
+  --primary-foreground: #ffffff;
+  --ring: #03a9f4;
+  --radius: 0.5rem;
+  /* alarm level colors, light palette (card LEVEL_COLORS reference) */
+  --level-normal: 51 100 52;
+  --level-urgent: 239 68 68;
+  --level-attention: 250 170 34;
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
-    --level-normal: 34 197 94;      /* lightened green for dark */
-    --level-urgent: 248 113 113;   /* lightened red for dark */
-    --level-attention: 250 204 138; /* lightened amber for dark */
+    --background: #111111;
+    --foreground: #e6e6e6;
+    --card: #1c1c1e;
+    --card-foreground: #e6e6e6;
+    --border: rgba(255, 255, 255, 0.12);
+    --input: rgba(255, 255, 255, 0.15);
+    --muted: #232326;
+    --muted-foreground: #9e9e9e;
+    --primary: #03a9f4;
+    --primary-foreground: #ffffff;
+    --ring: #03a9f4;
+    --level-normal: 34 197 94;
+    --level-urgent: 248 113 113;
+    --level-attention: 250 204 138;
   }
 }

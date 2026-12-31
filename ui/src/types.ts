@@ -24,6 +24,7 @@ export interface TimelineEvent {
   zone: string | null;
   kind: "enter" | "leave" | "alarm";
   level?: string;
+  rule?: string;
   paused?: boolean;
   cleared_ts?: string;
 }

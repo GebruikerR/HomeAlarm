@@ -1,22 +1,31 @@
-export function RoomGrid({ state }: { state: any }) {
-  if (!state) return null;
+import { roomList } from "../lib/helpers";
+import type { ConfigPayload, State, TimelineEvent } from "../types";
+import { RoomTile } from "./RoomTile";
 
-  const rooms = Object.keys(state.room_last_seen || {});
-  const occupied = new Set(state.occupied_rooms || []);
+interface Props {
+  config: ConfigPayload["config"];
+  state: State;
+  events: TimelineEvent[];
+  now: Date;
+  expanded: string | null;
+  onToggle: (room: string) => void;
+}
 
+export function RoomGrid({ config, state, events, now, expanded, onToggle }: Props) {
   return (
-    <div className="space-y-3">
-      <h2 className="text-xl font-semibold mb-3">Rooms</h2>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {rooms.map((room: string) => (
-          <div key={room} className="rounded-lg border p-3 bg-card text-card-foreground shadow-sm flex items-center gap-3">
-            <span
-              className={"w-6 h-6 rounded-full " + (occupied.has(room) ? "bg-green-500" : "bg-gray-300")}
-            />
-            <span className="text-sm font-medium">{room}</span>
-          </div>
-        ))}
-      </div>
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+      {roomList(config).map((room) => (
+        <RoomTile
+          key={room}
+          room={room}
+          config={config}
+          state={state}
+          events={events}
+          now={now}
+          expanded={expanded === room}
+          onToggle={onToggle}
+        />
+      ))}
     </div>
   );
 }

@@ -2,13 +2,13 @@ import type { State, ConfigPayload, ApiError } from "./types";
 
 // Base URL is page-relative so the app works at / (dev) and /<slug>/ (HA ingress).
 // Falls back to "http://localhost" during testing so apiFetch works with a valid URL constructor.
-const api_base =
+export const api_base =
   typeof location !== "undefined"
     ? location.origin + location.pathname.replace(/\/+$/, "")
     : "http://localhost";
 
 // Token comes from the page's injected window.__HOMEALARM_TOKEN__; default to "" in tests.
-const token =
+export const token =
   (typeof window !== "undefined"
     ? (window as any).__HOMEALARM_TOKEN__
     : (global as any).__HOMEALARM_TOKEN__) || "";

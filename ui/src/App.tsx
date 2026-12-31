@@ -1,34 +1,49 @@
-import { useState, useEffect } from "react";
-import { usePoll } from "./hooks/usePoll";
-import { apiFetch } from "./api";
-import type { State } from "./types";
-import { RoomGrid } from "./components/RoomGrid";
-import { Banner } from "./components/Banner";
+import { useEffect, useRef } from "react";
 
-export function App() {
-  const [state, setState] = useState<State | null>(null);
+import { token } from "./api";
+import { Dashboard } from "./components/Dashboard";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
 
-  // Poll daemon API every 10s
-  const apiState = usePoll(() => apiFetch<State>("/state"));
+/**
+ * Transition mount of the legacy Lovelace config editor (card/config-editor.js,
+ * served by the daemon at /card/), configured exactly like the old
+ * INDEX_HTML page does. Replaced by the React editor in phase 2.
+ */
+function LegacyConfigEditor() {
+  const host = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (apiState) setState(apiState);
-  }, [apiState]);
+    const el = document.createElement(
+      "homealarm-config"
+    ) as HTMLElement & { setConfig: (cfg: { token: string; api_base: string }) => void };
+    el.setConfig({
+      token,
+      api_base: location.pathname.replace(/\/+$/, ""),
+    });
+    host.current?.appendChild(el);
+    return () => el.remove();
+  }, []);
 
+  return <div ref={host} />;
+}
+
+export function App() {
   return (
-    <div className="container mx-auto p-4 min-h-screen">
-      <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
-        {/* Multi-person banner */}
-        {state && state.multi_person && <Banner state={state} />}
-        {/* Room grid */}
-        {state && <RoomGrid state={state} />}
-        {/* Timeline */}
-        <section>
-          <h2 className="text-xl font-semibold mb-3">Activity Timeline</h2>
-          <div className="space-y-3">
-            <p className="text-gray-500 text-sm">Timeline integration ready</p>
-          </div>
-        </section>
+    <div className="min-h-screen bg-background text-foreground">
+      <div className="mx-auto max-w-6xl p-4">
+        <h1 className="mb-3 text-xl font-bold">Home Alarm</h1>
+        <Tabs defaultValue="dashboard">
+          <TabsList>
+            <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
+            <TabsTrigger value="settings">Settings</TabsTrigger>
+          </TabsList>
+          <TabsContent value="dashboard">
+            <Dashboard />
+          </TabsContent>
+          <TabsContent value="settings">
+            <LegacyConfigEditor />
+          </TabsContent>
+        </Tabs>
       </div>
     </div>
   );

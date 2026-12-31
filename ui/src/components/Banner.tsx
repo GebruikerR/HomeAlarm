@@ -1,21 +1,13 @@
-import { Badge } from "./ui/badge";
 import { peopleHome } from "../lib/helpers";
 import type { State } from "../types";
+import { Alert, AlertDescription } from "./ui/alert";
 
-interface BannerProps {
-  state: State;
-}
-
-export function Banner({ state }: BannerProps) {
-  if (!state.multi_person) return null;
-
-  const count = peopleHome(state);
-
+export function Banner({ state }: { state: State }) {
   return (
-    <div className="flex items-center gap-2 p-3 bg-yellow-50 border border-yellow-200 rounded-lg">
-      <Badge variant="warning" className="text-sm">
-        {count} people home — alarms paused
-      </Badge>
-    </div>
+    <Alert className="mb-3 border-primary/60">
+      <AlertDescription>
+        {peopleHome(state)} people home — alarms paused
+      </AlertDescription>
+    </Alert>
   );
 }
