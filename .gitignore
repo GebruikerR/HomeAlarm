@@ -1,5 +1,6 @@
 __pycache__/
 *.pyc
+config.dev.yaml
 .pytest_cache/
 homealarm.db
 .env
