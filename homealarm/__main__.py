@@ -331,6 +331,8 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         default=float(os.environ.get("HOMEALARM_POLL_INTERVAL",
                                      DEFAULT_POLL_INTERVAL)),
     )
+    parser.add_argument("--ui-dir", default=None,
+                        help="Directory for React UI bundle (default: cwd/ui/dist)")
     return parser.parse_args(argv)
 
 
@@ -430,11 +432,16 @@ def main(argv: list[str] | None = None) -> int:
     notifiers = build_notifiers(config)
     tracker = PresenceTracker(config)
     card_dir = Path(__file__).resolve().parent.parent / "card"
+    if args.ui_dir:
+        ui_dir = Path(args.ui_dir)
+    else:
+        default_ui_dir = Path.cwd() / "ui" / "dist"
+        ui_dir = default_ui_dir if (default_ui_dir / "index.html").exists() else None
     api = serve(
         args.host, args.port,
         os.environ.get("HOMEALARM_API_TOKEN", DEFAULT_API_TOKEN),
         store, config, tracker,
-        config_path=config_path, ha=ha, card_dir=card_dir,
+        config_path=config_path, ha=ha, card_dir=card_dir, ui_dir=ui_dir,
     )
     daemon = AlarmDaemon(config, ha, store, notifiers, api=api)
     log.info("homealarm daemon serving %s:%s with config %s",

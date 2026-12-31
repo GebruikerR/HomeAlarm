@@ -125,7 +125,7 @@ class ApiServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, host, port, token, store, config, tracker,
-                 config_path=None, ha=None, card_dir=None):
+                 config_path=None, ha=None, card_dir=None, ui_dir=None):
         super().__init__((host, port), _ApiHandler)
         self.token = token
         self.store = store
@@ -135,6 +135,8 @@ class ApiServer(ThreadingHTTPServer):
         self.ha = ha
         # directory served read-only at /card/ (the Lovelace card files)
         self.card_dir = Path(card_dir) if card_dir else None
+        # directory served read-only at / (the React UI bundle)
+        self.ui_dir = Path(ui_dir) if ui_dir else None
         # discovered rooms (id -> Room); the daemon overwrites this on each
         # successful discovery refresh
         self.rooms: dict[str, Room] = {}
@@ -336,9 +338,14 @@ class _ApiHandler(BaseHTTPRequestHandler):
         elif path.startswith("/card/"):
             self._serve_card(path[len("/card/"):])
         elif path == "/":
+            if self.server.ui_dir and (self.server.ui_dir / "index.html").exists():
+                self._serve_ui("index.html")
+            else:
+                self._serve_index()
+        elif path == "/classic":
             self._serve_index()
         else:
-            self._json(404, {"error": "not found"})
+            self._serve_ui(path.lstrip("/"))
 
     def do_POST(self):
         path = urlsplit(self.path).path
@@ -395,6 +402,49 @@ class _ApiHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+
+    def _serve_ui(self, rel_path: str) -> None:
+        """Serve a file from the UI directory with traversal guard."""
+        if self.server.ui_dir is None:
+            self._json(404, {"error": "not found"})
+            return
+        # Resolve the file path and ensure it's under ui_dir (traversal guard)
+        try:
+            file = (self.server.ui_dir / rel_path).resolve()
+            if not str(file).startswith(str(self.server.ui_dir.resolve())):
+                self._json(404, {"error": "not found"})
+                return
+        except (ValueError, OSError):
+            self._json(404, {"error": "not found"})
+            return
+        if not file.is_file():
+            self._json(404, {"error": "not found"})
+            return
+        data = file.read_bytes()
+        suffix = file.suffix
+        if suffix == ".html":
+            data = data.decode("utf-8").replace("__API_TOKEN__",
+                                                  self.server.token).encode("utf-8")
+            ctype = "text/html; charset=utf-8"
+        elif suffix == ".js":
+            ctype = "application/javascript"
+        elif suffix == ".css":
+            ctype = "text/css"
+        elif suffix == ".svg":
+            ctype = "image/svg+xml"
+        elif suffix == ".png":
+            ctype = "image/png"
+        elif suffix == ".woff2":
+            ctype = "font/woff2"
+        else:
+            ctype = "application/octet-stream"
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self._cors_headers()
+        self.end_headers()
+        self.wfile.write(data)
+
     def _serve_index(self) -> None:
         data = INDEX_HTML.replace("__API_TOKEN__",
                                   self.server.token).encode("utf-8")
@@ -426,11 +476,11 @@ class _ApiHandler(BaseHTTPRequestHandler):
 
 
 def serve(api_host, api_port, token, store, config, tracker, *,
-          config_path=None, ha=None, card_dir=None) -> ApiServer:
+          config_path=None, ha=None, card_dir=None, ui_dir=None) -> ApiServer:
     """Start the API on (api_host, api_port) in a daemon thread; return it."""
     server = ApiServer(
         api_host, api_port, token, store, config, tracker,
-        config_path=config_path, ha=ha, card_dir=card_dir,
+        config_path=config_path, ha=ha, card_dir=card_dir, ui_dir=ui_dir,
     )
     thread = threading.Thread(
         target=server.serve_forever, name="homealarm-api", daemon=True

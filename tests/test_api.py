@@ -500,6 +500,92 @@ def test_index_route_serves_full_dashboard(env):
     assert "__API_TOKEN__" not in html
 
 
+def _get_text(url):
+    req = urllib.request.Request(url)
+    try:
+        with urllib.request.urlopen(req, timeout=5) as resp:
+            return resp.status, resp.read().decode("utf-8"), resp.headers.get("Content-Type", "")
+    except urllib.error.HTTPError as e:
+        return e.code, e.read().decode("utf-8"), e.headers.get("Content-Type", "")
+
+
+@pytest.fixture
+def env_ui(tmp_path):
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(CONFIG_YAML, encoding="utf-8")
+    config = load_config(config_path)
+    store = Store(tmp_path / "homealarm.db")
+    sensor_room = {
+        "binary_sensor.fp2_bedroom": "bedroom",
+        "binary_sensor.fp2_bathroom": "bathroom",
+        "binary_sensor.fp300_living": "living",
+    }
+    tracker = PresenceTracker(config, sensor_room)
+    ui_dir = tmp_path / "ui"
+    (ui_dir / "assets").mkdir(parents=True)
+    (ui_dir / "index.html").write_text("<html>tok=__API_TOKEN__ <div id=\"root\"></div></html>", encoding="utf-8")
+    (ui_dir / "assets" / "app.js").write_text("console.log('ui');", encoding="utf-8")
+    server = serve(
+        "127.0.0.1", 0, "tok", store, config, tracker,
+        config_path=config_path, ui_dir=ui_dir,
+    )
+    yield SimpleNamespace(
+        server=server,
+        base=f"http://127.0.0.1:{server.server_address[1]}",
+        ui_dir=ui_dir,
+    )
+    server.shutdown()
+    server.server_close()
+
+
+def test_ui_dir_serves_index_with_token(env_ui):
+    status, html, ct = _get_text(env_ui.base + "/")
+    assert status == 200
+    assert "tok=tok" in html and "__API_TOKEN__" not in html
+
+
+def test_ui_dir_falls_back_to_index_html_when_no_dist(tmp_path):
+    config_path = tmp_path / "config.yaml"
+    config_path.write_text(CONFIG_YAML, encoding="utf-8")
+    config = load_config(config_path)
+    store = Store(tmp_path / "homealarm.db")
+    tracker = PresenceTracker(config, {})
+    empty_ui = tmp_path / "ui"
+    empty_ui.mkdir()
+    server = serve(
+        "127.0.0.1", 0, "tok", store, config, tracker,
+        config_path=config_path, ui_dir=empty_ui,
+    )
+    base = f"http://127.0.0.1:{server.server_address[1]}"
+    try:
+        status, html, ct = _get_text(base + "/")
+        assert status == 200
+        assert "<homealarm-card>" in html
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_ui_dir_serves_assets_with_content_types(env_ui):
+    status, body, ct = _get_text(env_ui.base + "/assets/app.js")
+    assert status == 200
+    assert "javascript" in ct
+    assert body == "console.log('ui');"
+
+
+def test_ui_dir_blocks_traversal(env_ui):
+    for path in ["/assets/../config.yaml", "/assets/%2e%2e/config.yaml"]:
+        status, body, ct = _get_text(env_ui.base + path)
+        assert status == 404
+
+
+def test_classic_route_serves_old_page(env_ui):
+    status, html, ct = _get_text(env_ui.base + "/classic")
+    assert status == 200
+    assert "<homealarm-card>" in html and "prefers-color-scheme: dark" in html
+
+
+
 def test_index_page_has_tabs_panes_and_dark_theme(env):
     with urllib.request.urlopen(env.base + "/", timeout=5) as response:
         html = response.read().decode()
