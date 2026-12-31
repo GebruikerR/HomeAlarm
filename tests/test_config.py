@@ -14,13 +14,15 @@ def test_load_valid_config():
 
     # sensors: friendly keys mapped to dataclass fields
     assert len(cfg.sensors) == 3
-    fp2_bedroom = cfg.sensors[0]
-    assert fp2_bedroom.entity_id == "binary_sensor.fp2_bedroom"
-    assert not hasattr(fp2_bedroom, "room")
-    assert fp2_bedroom.zones == ["bed", "walkpast"]
-    assert fp2_bedroom.multi_person is True
+    bedroom = cfg.sensors[0]
+    assert bedroom.entity_id == "binary_sensor.presence_bedroom"
+    assert not hasattr(bedroom, "room")
+    assert bedroom.zones == []
+    assert bedroom.multi_person is False
     assert cfg.sensors[1].zones == []
     assert cfg.sensors[1].multi_person is False
+    assert cfg.sensors[2].zones == ["sofa", "table"]
+    assert cfg.sensors[2].multi_person is True
 
     # levels
     assert cfg.levels == ["normal", "urgent"]
@@ -40,6 +42,7 @@ def test_load_valid_config():
     assert bathroom_rule.time is None
     assert bathroom_rule.minutes == 60
 
+    assert living_rule.room == "living_room"
     assert living_rule.condition == "present_still_gt"
     assert living_rule.minutes == 120
     assert living_rule.persistent is True
@@ -52,17 +55,17 @@ def test_load_valid_config():
 
     # notify.recipients
     assert [(r["name"], r["via"]) for r in cfg.recipients] == [
-        ("Alice", "telegram"),
-        ("Bob", "telegram"),
+        ("caregiver-1", "telegram"),
+        ("caregiver-2", "telegram"),
     ]
 
 
 def test_new_shape_round_trip():
     raw = {
         "sensors": [
-            {"entity": "binary_sensor.fp2_bedroom",
+            {"entity": "binary_sensor.presence_bedroom",
              "zones": ["bed"], "count_people": True},
-            {"entity": "binary_sensor.fp300_living"},
+            {"entity": "binary_sensor.presence_living_room"},
         ],
         "levels": ["normal", "urgent"],
         "rules": [{"room": "bedroom", "when": "after 09:30",
@@ -122,11 +125,11 @@ def test_sensor_with_legacy_room_key_still_loads(tmp_path):
         "rooms:\n"
         "  bedroom: { name: Bedroom }\n"
         "sensors:\n"
-        "  - entity: binary_sensor.fp2_kitchen\n"
+        "  - entity: binary_sensor.presence_kitchen\n"
         "    room: kitchen\n",
         encoding="utf-8",
     )
     cfg = load_config(path)
-    assert cfg.sensors[0].entity_id == "binary_sensor.fp2_kitchen"
+    assert cfg.sensors[0].entity_id == "binary_sensor.presence_kitchen"
     assert not hasattr(cfg, "rooms")
     assert not hasattr(cfg.sensors[0], "room")

@@ -1,35 +1,45 @@
+# Example Home Alarm config — generic placeholders, no real installations.
+#
+# Copy this file (e.g. to config.dev.yaml, which is gitignored), replace the
+# sensor entity ids with your own HA presence sensors, and run:
+#
+#   python -m homealarm --config config.dev.yaml
+#
+# Rooms are not declared here: they are the HA areas the sensors are
+# assigned to (minus `ignore_rooms`), so a rule's `room:` value is an HA
+# area id. A running daemon lists all entity ids at GET /sensors.
+
 sensors:
-  - entity: binary_sensor.fp2_bedroom     # HA entity id
-    zones: [bed, walkpast]                # optional, FP300
-    count_people: true                    # use target count for multi-person
-  - entity: binary_sensor.fp2_bathroom
-  - entity: binary_sensor.fp300_living
-    zones: [sofa, table]
+  - entity: binary_sensor.presence_bedroom     # HA entity id
+    count_people: false                        # use target people count?
+  - entity: binary_sensor.presence_bathroom
+  - entity: binary_sensor.presence_living_room
+    zones: [sofa, table]                       # optional: device zone names
     count_people: true
 
-ignore_rooms: []                          # HA areas excluded from rooms
+ignore_rooms: []                               # HA areas excluded from rooms
 
 levels: [normal, urgent]
 
 rules:
   - room: bedroom
-    when: after 09:30
+    when: after 09:30                          # in_room_after
     level: urgent
   - room: bathroom
-    when: longer than 60m
+    when: longer than 60m                      # dwell_gt
     level: urgent
-  - room: living
-    when: still for longer than 120m
+  - room: living_room
+    when: still for longer than 120m           # present_still_gt
     level: urgent
-    persistent: true
+    persistent: true                           # keeps firing while multi-person
 
 multi_person:
-  confirm: 5m
-  back_to_single: 10m
-  alarm_after: 30m                        # optional
-  alarm_between: ["22:00", "07:00"]       # optional night window
+  confirm: 5m                                  # two people confirmed after 5m
+  back_to_single: 10m                          # back to single after 10m alone
+  alarm_after: 30m                             # optional: alarm on duration
+  alarm_between: ["22:00", "07:00"]            # optional night window
 
 notify:
   recipients:
-    - { name: Alice, via: telegram }
-    - { name: Bob, via: telegram }
+    - { name: caregiver-1, via: telegram }
+    - { name: caregiver-2, via: telegram }
