@@ -76,7 +76,7 @@ sensors:
 
 ignore_rooms: []                          # HA areas excluded from rooms
 
-levels: [normal, urgent, attention]       # attention optional
+levels: [normal, urgent]
 
 rules:
   - room: bedroom

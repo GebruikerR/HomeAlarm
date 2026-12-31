@@ -349,7 +349,7 @@ def _load_dotenv(path: str = ".env") -> None:
 
 def _seed_default_config(config_path: Path) -> None:
     """Write a valid default config on first run so the daemon can start."""
-    default = config_from_dict({"levels": ["normal", "urgent", "attention"]})
+    default = config_from_dict({"levels": ["normal", "urgent"]})
     config_path.parent.mkdir(parents=True, exist_ok=True)
     config_path.write_text(
         yaml.safe_dump(dump_config(default), sort_keys=False), encoding="utf-8"

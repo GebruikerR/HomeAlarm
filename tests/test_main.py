@@ -455,7 +455,7 @@ def test_seed_default_config_writes_valid_config(tmp_path):
 
     assert path.exists()
     config = load_config(path)
-    assert config.levels == ["normal", "urgent", "attention"]
+    assert config.levels == ["normal", "urgent"]
     assert config.sensors == []
     assert config.rules == []
     # the seeded file round-trips through dump_config exactly as the API

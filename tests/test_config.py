@@ -23,7 +23,7 @@ def test_load_valid_config():
     assert cfg.sensors[1].multi_person is False
 
     # levels
-    assert cfg.levels == ["normal", "urgent", "attention"]
+    assert cfg.levels == ["normal", "urgent"]
 
     # rules: when -> condition/time/minutes, level -> severity
     assert len(cfg.rules) == 3
