@@ -360,20 +360,21 @@ class HomealarmConfig extends HTMLElement {
     const section = this._el("div", "section");
     section.appendChild(this._el("h2", null, "Rooms and sensors"));
 
+    const ignoredSet = new Set(this._form.ignoreRooms || []);
     const grid = this._el("div", "room-grid");
     for (const room of this._form.rooms) {
+      if (ignoredSet.has(room.id)) continue;
       grid.appendChild(this._renderRoomTile(room));
     }
     section.appendChild(grid);
 
-    const roomIds = new Set(this._form.rooms.map((room) => room.id));
-    const ignoredIds = (this._form.ignoreRooms || [])
-      .filter((id) => !roomIds.has(id));
-    for (const areaId of ignoredIds) {
+    // Every ignored area gets a block, even one that is still in the
+    // discovered rooms list, so ignoring visibly moves it out of the grid.
+    for (const areaId of (this._form.ignoreRooms || [])) {
       section.appendChild(this._renderIgnoredArea(areaId));
     }
 
-    const ignoredSet = new Set(this._form.ignoreRooms || []);
+    const roomIds = new Set(this._form.rooms.map((room) => room.id));
     const roomless = this._form.sensors.filter((sensor) => {
       const roomId = this._sensorRoomId(sensor);
       return !roomId || (!roomIds.has(roomId) && !ignoredSet.has(roomId));
@@ -459,7 +460,8 @@ class HomealarmConfig extends HTMLElement {
     const block = this._el("div", "room-tile ignored");
     block.dataset.room = areaId;
     const head = this._el("div", "head");
-    head.appendChild(this._el("span", "name", areaId));
+    const known = this._form.rooms.find((room) => room.id === areaId);
+    head.appendChild(this._el("span", "name", known ? known.name : areaId));
     head.appendChild(this._renderIgnoreCheckbox(areaId, true));
     block.appendChild(head);
     for (const sensor of this._roomSensors(areaId)) {
