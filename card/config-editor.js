@@ -37,38 +37,30 @@ const CONDITIONS = [
 const STYLE = `
 :host { display: block; font-family: var(--primary-font-family, sans-serif); color-scheme: light dark; }
 .card { container-type: inline-size; container-name: homealarmcfg;
-  background: var(--card-background-color, #fff); color: var(--primary-text-color, #212121);
+  background: var(--card-background-color, var(--card, #fff));
+  color: var(--primary-text-color, var(--card-foreground, #212121));
   border-radius: var(--card-border-radius, 8px); padding: 12px; box-sizing: border-box; }
-@media (prefers-color-scheme: dark) {
-  :host {
-    --card-background-color: #1c1c1e;
-    --primary-text-color: #e6e6e6;
-    --secondary-text-color: #9e9e9e;
-    --divider-color: rgba(255, 255, 255, .12);
-    --error-color: #ff8a80;
-  }
-}
-.error { color: var(--error-color, #b00020); font-size: 13px; padding: 4px 0; }
+.error { color: var(--error-color, var(--destructive, #b00020)); font-size: 13px; padding: 4px 0; }
 .section { margin-top: 14px; }
 .section h2 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
 .field-errors { margin: 2px 0 6px; }
-.field-errors div { color: var(--error-color, #b00020); font-size: 12px; }
+.field-errors div { color: var(--error-color, var(--destructive, #b00020)); font-size: 12px; }
 .room-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 8px; }
-.room-tile { border: 2px solid var(--divider-color, #d0d0d0); border-radius: 8px; padding: 8px; }
+.room-tile { border: 2px solid var(--divider-color, var(--border, #d0d0d0)); border-radius: 8px; padding: 8px; }
 .room-tile .head { display: flex; align-items: center; gap: 6px; }
 .room-tile .name { font-weight: 600; font-size: 14px; flex: 1; }
 .room-tile.ignored .name { font-family: monospace; font-size: 13px; }
 .room-tile .head label { display: flex; gap: 3px; align-items: center;
   font-size: 12px; }
 .sensor-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
-  padding: 4px 0; border-top: 1px solid var(--divider-color, #eee); font-size: 12px; }
+  padding: 4px 0; border-top: 1px solid var(--divider-color, var(--border, #eee)); font-size: 12px; }
 .sensor-row .entity { font-family: monospace; font-size: 11px; flex: 1;
   overflow-wrap: anywhere; }
-.sensor-row .room { font-size: 11px; color: var(--secondary-text-color, #616161); min-width: 72px; }
+.sensor-row .room { font-size: 11px; color: var(--secondary-text-color, var(--muted-foreground, #616161)); min-width: 72px; }
 .group-title { font-weight: 600; font-size: 13px; margin: 10px 0 2px; }
 .edit-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
-  padding: 5px 0; border-top: 1px solid var(--divider-color, #eee); font-size: 13px; }
+  padding: 5px 0; border-top: 1px solid var(--divider-color, var(--border, #eee)); font-size: 13px; }
 .edit-row select, .edit-row input[type="text"], .edit-row input[type="number"] {
   font: inherit; font-size: 12px; padding: 2px 4px; }
 .edit-row input[type="number"] { width: 56px; }
@@ -76,18 +68,18 @@ const STYLE = `
 .edit-row label { display: flex; gap: 3px; align-items: center; font-size: 12px; }
 .edit-row .grow { flex: 1; }
 button { font: inherit; }
-.btn { border: 1px solid var(--secondary-text-color, #9e9e9e); border-radius: 6px; background: transparent;
+.btn { border: 1px solid var(--secondary-text-color, var(--muted-foreground, #9e9e9e)); border-radius: 6px; background: transparent;
   color: inherit; padding: 3px 10px; font-size: 12px; cursor: pointer;
   display: inline-flex; align-items: center; gap: 4px; }
-.btn.remove { color: var(--error-color, #b00020); border-color: var(--error-color, #b00020); padding: 3px 6px; }
+.btn.remove { color: var(--error-color, var(--destructive, #b00020)); border-color: var(--error-color, var(--destructive, #b00020)); padding: 3px 6px; }
 .add-form { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .add-form input[type="text"] { font: inherit; font-size: 12px; padding: 3px 6px;
-  border: 1px solid var(--secondary-text-color, #9e9e9e); border-radius: 6px; background: transparent;
+  border: 1px solid var(--secondary-text-color, var(--muted-foreground, #9e9e9e)); border-radius: 6px; background: transparent;
   color: inherit; }
 .pool-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
   margin-top: 8px; font-size: 12px; }
 .pool-controls input[type="text"] { font: inherit; font-size: 12px;
-  padding: 3px 6px; border: 1px solid var(--secondary-text-color, #9e9e9e); border-radius: 6px;
+  padding: 3px 6px; border: 1px solid var(--secondary-text-color, var(--muted-foreground, #9e9e9e)); border-radius: 6px;
   background: transparent; color: inherit; }
 .pool-controls label { display: flex; gap: 4px; align-items: center; }
 details.section { margin-top: 14px; }
@@ -95,12 +87,12 @@ details.section > summary { font-size: 14px; font-weight: 600; cursor: pointer;
   margin-bottom: 6px; }
 .pool { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .sensor-chip { display: inline-flex; align-items: center; gap: 4px;
-  border: 1px dashed var(--secondary-text-color, #9e9e9e); border-radius: 999px; padding: 2px 8px;
+  border: 1px dashed var(--secondary-text-color, var(--muted-foreground, #9e9e9e)); border-radius: 999px; padding: 2px 8px;
   font-size: 11px; font-family: monospace; cursor: pointer; background: transparent; }
 .level-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
-  padding: 4px 0; border-top: 1px solid var(--divider-color, #eee); font-size: 13px; }
+  padding: 4px 0; border-top: 1px solid var(--divider-color, var(--border, #eee)); font-size: 13px; }
 .level-row input[type="text"] { font: inherit; font-size: 12px; padding: 2px 4px;
-  border: 1px solid var(--secondary-text-color, #9e9e9e); border-radius: 6px; background: transparent;
+  border: 1px solid var(--secondary-text-color, var(--muted-foreground, #9e9e9e)); border-radius: 6px; background: transparent;
   color: inherit; width: 120px; }
 .swatch { width: 14px; height: 14px; border-radius: 4px; display: inline-block; }
 .mp-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
@@ -109,7 +101,7 @@ details.section > summary { font-size: 14px; font-weight: 600; cursor: pointer;
 .mp-row input[type="number"] { font: inherit; font-size: 12px; padding: 2px 4px;
   width: 56px; }
 .mp-row input[type="text"] { font: inherit; font-size: 12px; padding: 2px 4px;
-  border: 1px solid var(--secondary-text-color, #9e9e9e); border-radius: 6px; background: transparent;
+  border: 1px solid var(--secondary-text-color, var(--muted-foreground, #9e9e9e)); border-radius: 6px; background: transparent;
   color: inherit; width: 64px; }
 @container homealarmcfg (max-width: 600px) {
   .room-grid { grid-template-columns: 1fr; }

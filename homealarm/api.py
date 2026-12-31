@@ -411,6 +411,9 @@ class _ApiHandler(BaseHTTPRequestHandler):
                  else "application/octet-stream")
         self.send_response(200)
         self.send_header("Content-Type", ctype)
+        # Card files are edited in the working tree during development; the
+        # browser must not keep a stale copy of the ES modules between loads.
+        self.send_header("Cache-Control", "no-cache")
         self.send_header("Content-Length", str(len(data)))
         self._cors_headers()
         self.end_headers()
