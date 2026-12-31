@@ -39,4 +39,5 @@ fi
 exec python3 -m homealarm \
   --config "${HOMEALARM_CONFIG:-/data/homealarm.yaml}" \
   --host 0.0.0.0 \
-  --port "${HOMEALARM_PORT:-8300}"
+  --port "${HOMEALARM_PORT:-8300}" \
+  --ui-dir /app/ui/dist

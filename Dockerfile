@@ -1,3 +1,12 @@
+# Stage 1: Build the React UI bundle
+FROM node:24-alpine AS ui-builder
+WORKDIR /ui
+COPY ui/package.json ui/package-lock.json ./
+RUN npm ci --omit dev 2>/dev/null || npm ci
+COPY ui/ .
+RUN npm run build
+
+# Stage 2: Runtime image with built UI
 FROM python:3.12-slim
 
 # The daemon's only third-party dependency is PyYAML (config parsing);
@@ -12,6 +21,9 @@ COPY homealarm/ /app/homealarm/
 COPY card/ /app/card/
 COPY run.sh /app/run.sh
 RUN chmod a+x /app/run.sh
+
+# Copy the built React UI bundle into the image
+COPY --from=ui-builder /ui/dist /app/ui/dist
 
 WORKDIR /app
 CMD [ "/app/run.sh" ]
