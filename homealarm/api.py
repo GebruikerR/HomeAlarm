@@ -49,6 +49,9 @@ INDEX_HTML = """<!doctype html>
 <title>Home Alarm</title>
 <style>
   :root {
+    /* without this the UA keeps form controls and buttons on the light
+       palette even when the OS is dark: black text on dark tiles */
+    color-scheme: light dark;
     --card-background-color: #fff;
     --primary-text-color: #212121;
     --secondary-text-color: #616161;

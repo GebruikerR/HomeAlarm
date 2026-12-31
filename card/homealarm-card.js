@@ -84,7 +84,8 @@ const STYLE = `
 .room-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 8px; }
 .tile { border: 2px solid var(--divider-color, #d0d0d0); border-radius: 8px;
-  padding: 8px; cursor: pointer; background: transparent; text-align: left; }
+  padding: 8px; cursor: pointer; background: transparent; text-align: left;
+  color: inherit; }
 .tile.current { border-color: #03a9f4; background: rgba(3, 169, 244, 0.08); }
 .tile.muted { opacity: 0.65; }
 .tile.disabled { opacity: 0.4; cursor: default; }

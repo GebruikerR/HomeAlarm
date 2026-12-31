@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 
 import { filterEvents, formatDuration, formatSince, peopleHome } from "../card/helpers.js";
 
@@ -285,6 +286,16 @@ test("test_post_sends_bearer_token", async () => {
   assert.equal(seenInit.headers.Authorization, "Bearer tok123");
   globalThis.fetch = realFetch;
 });
+test("test_tile_buttons_inherit_card_text_color", async () => {
+  // The UA stylesheet forces color: buttontext on <button>, so the room
+  // tiles (buttons) need an explicit inherit or they render black text
+  // on the dark card background in dark mode.
+  const source = await readFile(
+    new URL("../card/homealarm-card.js", import.meta.url), "utf8");
+  const tileRule = source.match(/\.tile \{[^}]*\}/)[0];
+  assert.match(tileRule, /color: inherit;/);
+});
+
 test("test_empty_config_renders_hint", () => {
   const configData = {
     rooms: { bedroom: { name: "Bedroom" } },

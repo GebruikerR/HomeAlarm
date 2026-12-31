@@ -510,3 +510,6 @@ def test_index_page_has_tabs_panes_and_dark_theme(env):
     # the dark block must come after the base body rule or it loses the
     # specificity race and dark mode never applies
     assert html.index("prefers-color-scheme: dark") > html.index("background: #fafafa")
+    # without an explicit color-scheme the UA keeps form controls and
+    # buttons on the light palette (white fields, black text) in dark mode
+    assert "color-scheme: light dark" in html
