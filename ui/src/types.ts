@@ -1,13 +1,25 @@
-export interface State {
+export interface TimelineEvent {
+  ts: string;
+  room: string | null;
+  zone: string | null;
+  kind: "enter" | "exit" | "alarm";
+  level?: string;
+  rule?: string;
+  paused?: boolean;
+  cleared_ts?: string | null;
+  id?: string;
+}
+
+export interface StatePayload {
   current_room: string | null;
   since: string | null;
-  room_last_seen: { [room: string]: string };
+  room_last_seen: Record<string, string>;
   occupied_rooms: string[];
-  target_counts: { [sensor: string]: number };
+  target_counts: Record<string, number>;
   multi_person: boolean;
   paused: boolean;
   alarms: Array<{
-    id: number;
+    id: string;
     ts: string;
     room: string;
     rule: string;
@@ -18,55 +30,52 @@ export interface State {
   config_version: number;
 }
 
-export interface TimelineEvent {
-  ts: string;
-  room: string | null;
-  zone: string | null;
-  kind: "enter" | "leave" | "alarm";
-  level?: string;
-  paused?: boolean;
-  cleared_ts?: string;
-}
-
-export interface TimelineDay {
+export interface TimelinePayload {
   day: string;
   events: TimelineEvent[];
+}
+
+export interface SensorInfo {
+  entity: string;
+  room: string | null;
+  zones?: string[];
+  count_people?: boolean;
+}
+
+export interface RoomInfo {
+  id: string;
+  name: string;
 }
 
 export interface ConfigPayload {
   config_version: number;
   config: {
-    rooms: { [roomId: string]: { name: string } };
-    sensors: Array<{
-      entity: string;
-      room?: string | null;
-      zones?: string[];
-      count_people?: boolean;
-    }>;
+    sensors: SensorInfo[];
+    rooms: Record<string, RoomInfo>;
+    sensor_room: Record<string, string | null>;
     levels: string[];
-    rules: Array<{
-      room: string;
-      when: string;
-      level: string;
-      enabled?: boolean;
-      persistent?: boolean;
-    }>;
+    rules: Rule[];
     multi_person: {
-      confirm: string | null;
-      back_to_single: string | null;
-      alarm_after?: string | null;
-      alarm_between?: string[];
+      confirm: string | number;
+      back_to_single: string | number;
+      alarm_between: string[];
+      alarm_after: string | number | null;
     };
-    recipients: Array<{ name: string; via: string }>;
-    ignore_rooms?: string[];
-    sensor_room: { [entity: string]: string | null };
+    notify: {
+      recipients: Array<{ name: string; via: string }>;
+    };
   };
 }
 
-export interface SensorsPayload {
-  entities: string[];
+export interface Rule {
+  room: string;
+  when: string;
+  level: string;
+  persistent?: boolean;
+  enabled?: boolean;
 }
 
-export interface ApiError {
-  error: string;
+export interface FetchError extends Error {
+  status?: number;
+  body?: unknown;
 }
