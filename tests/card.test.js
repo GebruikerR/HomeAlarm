@@ -273,6 +273,83 @@ test("test_card_renders_sensor_rooms_from_discovery_payload", () => {
     "the current room tile itself carries the dot");
 });
 
+test("test_room_panel_history_newest_first", () => {
+  // The API returns the day ascending; "Today in this room" must show the
+  // most recent visit first, like the activity pane.
+  const configData = {
+    rooms: { bedroom: { name: "Bedroom" } },
+    sensors: [], rules: [], levels: ["normal"], sensor_room: {},
+  };
+  const state = {
+    current_room: null, since: null, room_last_seen: {},
+    occupied_rooms: [], target_counts: {}, multi_person: false,
+    paused: false, alarms: [], config_version: 1,
+  };
+  const el = makeCard(configData, state);
+  el._timeline = [
+    { ts: "2026-12-29T08:00:00", room: "bedroom", zone: null, kind: "enter" },
+    { ts: "2026-12-29T08:10:00", room: "bedroom", zone: null, kind: "leave" },
+    { ts: "2026-12-29T09:00:00", room: "bedroom", zone: null, kind: "enter" },
+    { ts: "2026-12-29T09:05:00", room: "bedroom", zone: null, kind: "leave" },
+  ];
+  el._expandedRoom = "bedroom";
+  el._render();
+  const rows = descendants(el.shadowRoot)
+    .filter((e) => e.className === "state-line"
+      && / – .* · /.test(e.textContent))
+    .map((e) => e.textContent);
+  assert.equal(rows.length, 2);
+  assert.ok(rows[0].includes("09:00"), "newest visit first, got: " + rows[0]);
+  assert.ok(rows[1].includes("08:00"), "older visit below, got: " + rows[1]);
+  // The rows live in one scrollable container, in that same order.
+  const histories = descendants(el.shadowRoot)
+    .filter((e) => e.className === "room-history");
+  assert.equal(histories.length, 1);
+  assert.deepEqual(histories[0].children.map((c) => c.textContent), rows);
+});
+
+test("test_room_panel_history_keeps_all_segments", () => {
+  // A day with many visits must not flood the panel, but nothing is
+  // dropped: every segment renders, newest first; the CSS cap (~5 rows)
+  // plus overflow makes the rest reachable by scrolling.
+  const configData = {
+    rooms: { bedroom: { name: "Bedroom" } },
+    sensors: [], rules: [], levels: ["normal"], sensor_room: {},
+  };
+  const state = {
+    current_room: null, since: null, room_last_seen: {},
+    occupied_rooms: [], target_counts: {}, multi_person: false,
+    paused: false, alarms: [], config_version: 1,
+  };
+  const el = makeCard(configData, state);
+  el._timeline = [];
+  for (let h = 8; h <= 14; h += 1) {
+    const hh = String(h).padStart(2, "0");
+    el._timeline.push(
+      { ts: `2026-12-29T${hh}:00:00`, room: "bedroom", zone: null, kind: "enter" },
+      { ts: `2026-12-29T${hh}:10:00`, room: "bedroom", zone: null, kind: "leave" });
+  }
+  el._expandedRoom = "bedroom";
+  el._render();
+  const rows = descendants(el.shadowRoot)
+    .filter((e) => e.className === "state-line"
+      && / – .* · /.test(e.textContent))
+    .map((e) => e.textContent);
+  assert.equal(rows.length, 7, "all 7 visits render, none dropped");
+  assert.ok(rows[0].includes("14:00"), "newest visit first, got: " + rows[0]);
+  assert.ok(rows[6].includes("08:00"), "oldest visit last, got: " + rows[6]);
+});
+
+test("test_room_history_list_is_capped_and_scrollable", async () => {
+  // The visible window fits about 5 rows (.state-line: 13px font + 8px
+  // margin ≈ 24px each); anything beyond scrolls.
+  const source = await readFile(
+    new URL("../card/homealarm-card.js", import.meta.url), "utf8");
+  const rule = source.match(/\.room-history \{[^}]*\}/)[0];
+  assert.match(rule, /max-height: 120px;/);
+  assert.match(rule, /overflow-y: auto;/);
+});
+
 test("test_post_sends_bearer_token", async () => {
   let seenInit = null;
   const realFetch = globalThis.fetch;

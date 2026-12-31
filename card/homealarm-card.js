@@ -122,6 +122,8 @@ button { font: inherit; }
 .filters .chip.on { background: #03a9f4; border-color: #03a9f4; color: #fff; }
 .timeline { max-height: 320px; overflow-y: auto;
   border-top: 1px solid var(--divider-color, #eee); }
+/* ~5 rows of .state-line (13px font + 8px margin each); the rest scrolls. */
+.room-history { max-height: 120px; overflow-y: auto; }
 .tl-row { display: flex; gap: 8px; align-items: baseline; padding: 4px 2px;
   font-size: 13px; border-bottom: 1px solid var(--divider-color, #f2f2f2); }
 .tl-row .time { font-variant-numeric: tabular-nums;
@@ -397,7 +399,9 @@ class HomealarmCard extends HTMLElement {
     const active = root.activeElement;
     if (active && active.closest && active.closest(".rule-row")) return;
     const previousTimeline = root.querySelector(".timeline");
+    const previousHistory = root.querySelector(".room-history");
     const scrollTop = previousTimeline ? previousTimeline.scrollTop : 0;
+    const historyScrollTop = previousHistory ? previousHistory.scrollTop : 0;
     root.innerHTML = "";
     const style = document.createElement("style");
     style.textContent = STYLE;
@@ -430,6 +434,8 @@ class HomealarmCard extends HTMLElement {
     root.appendChild(card);
     const timeline = root.querySelector(".timeline");
     if (timeline) timeline.scrollTop = scrollTop;
+    const history = root.querySelector(".room-history");
+    if (history) history.scrollTop = historyScrollTop;
     this._tickDwell();
   }
 
@@ -556,9 +562,13 @@ class HomealarmCard extends HTMLElement {
     const historyTitle = this._el("div", "section-title", "Today in this room");
     historyTitle.style.marginTop = "10px";
     panel.appendChild(historyTitle);
-    const segments = this._roomSegments(room);
+    // The API returns the day ascending; show newest first (activity
+    // pane). All visits render; the .room-history cap makes older ones
+    // scrollable rather than dropping them.
+    const segments = this._roomSegments(room).reverse();
+    const history = this._el("div", "room-history");
     if (!segments.length) {
-      panel.appendChild(this._el("div", "state-line", "No movement recorded today."));
+      history.appendChild(this._el("div", "state-line", "No movement recorded today."));
     }
     for (const segment of segments) {
       const row = this._el("div", "state-line");
@@ -568,8 +578,9 @@ class HomealarmCard extends HTMLElement {
       row.textContent = `${formatSince(segment.start, new Date())}`
         + (segment.end ? ` – ${formatSince(segment.end, new Date())}` : " – now")
         + (dwell ? ` · ${dwell}` : ` · ${formatDuration(Date.now() - new Date(segment.start))}`);
-      panel.appendChild(row);
+      history.appendChild(row);
     }
+    panel.appendChild(history);
     return panel;
   }
 
