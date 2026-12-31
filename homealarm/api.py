@@ -54,7 +54,10 @@ INDEX_HTML = """<!doctype html>
     --secondary-text-color: #616161;
     --divider-color: rgba(0, 0, 0, .12);
     --primary-color: #03a9f4;
+    --error-color: #b00020;
   }
+  body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem;
+         background: #fafafa; color: var(--primary-text-color); }
   /* HA ingress injects none of HA's CSS variables, so dark mode comes from
      the OS/browser preference instead. */
   @media (prefers-color-scheme: dark) {
@@ -63,11 +66,10 @@ INDEX_HTML = """<!doctype html>
       --primary-text-color: #e6e6e6;
       --secondary-text-color: #9e9e9e;
       --divider-color: rgba(255, 255, 255, .12);
+      --error-color: #ff8a80;
     }
     body { background: #111; }
   }
-  body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem;
-         background: #fafafa; color: var(--primary-text-color); }
   .page { max-width: 1200px; margin: 0 auto; }
   h1 { font-size: 1.2rem; margin: 0 0 .75rem; }
   .tabs { display: flex; gap: 8px; margin-bottom: 1rem; }

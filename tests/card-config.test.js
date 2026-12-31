@@ -34,6 +34,7 @@ class FakeElement {
     this._html = "";
     this._className = "";
     this._classes = new Set();
+    this._listeners = {};
     this.classList = {
       add: (c) => this._classes.add(c),
       remove: (c) => this._classes.delete(c),
@@ -51,6 +52,19 @@ class FakeElement {
   get innerHTML() { return this._html; }
   set innerHTML(v) { this._html = String(v); }
   appendChild(child) { child.parent = this; this.children.push(child); return child; }
+  get firstChild() { return this.children[0] || null; }
+  removeChild(child) {
+    const index = this.children.indexOf(child);
+    if (index >= 0) this.children.splice(index, 1);
+    child.parent = null;
+    return child;
+  }
+  addEventListener(type, fn) {
+    (this._listeners[type] || (this._listeners[type] = [])).push(fn);
+  }
+  dispatchEvent(type) {
+    for (const fn of this._listeners[type] || []) fn({ target: this });
+  }
   closest(selector) {
     const parts = selector.split(",").map((s) => s.trim());
     let node = this;
@@ -99,6 +113,7 @@ function makeEditor(form) {
   el._entities = [];
   el._error = null;
   el._errors = [];
+  el._openSections = new Set();
   el._render = () => {};
   return el;
 }
@@ -710,4 +725,67 @@ test("test_non_room_sections_render_as_collapsible_details", () => {
     assert.ok(section.children.some((c) => c.tagName === "SUMMARY"),
       `${method} has a summary heading`);
   }
+});
+
+test("test_collapsible_sections_keep_open_state_across_rerenders", () => {
+  const inst = makeEditor(validForm());
+  // A remembered section reopens after a re-render replaced it.
+  inst._openSections.add("rules");
+  assert.equal(inst._renderRules().open, true);
+  // An unremembered section starts closed.
+  assert.ok(!inst._renderLevels().open);
+  // The toggle listener records user expand/collapse into _openSections.
+  const levels = inst._renderLevels();
+  levels.open = true;
+  levels.dispatchEvent("toggle");
+  assert.ok(inst._openSections.has("levels"));
+  levels.open = false;
+  levels.dispatchEvent("toggle");
+  assert.ok(!inst._openSections.has("levels"));
+});
+
+test("test_pool_search_input_rerenders_pool_in_place_without_full_render", () => {
+  const inst = makeEditor(configToForm({ levels: ["normal"], sensors: [] }));
+  inst._entities = ["binary_sensor.a_presence", "binary_sensor.basement"];
+  const pool = new FakeElement("div");
+  pool.className = "pool";
+  let fullRenders = 0;
+  inst._render = () => { fullRenders += 1; };
+  inst.shadowRoot = {
+    querySelector: (selector) => (selector === ".pool" ? pool : null),
+  };
+  inst._onInput({
+    target: { dataset: { field: "pool-search" }, value: "basement" },
+  });
+  assert.equal(inst._search, "basement");
+  assert.equal(fullRenders, 0, "typing must not trigger a full _render()");
+  assert.equal(pool.children.length, 1);
+  assert.equal(pool.children[0].dataset.entity, "binary_sensor.basement");
+  assert.equal(pool.children[0].dataset.action, "add-sensor-chip");
+  // A second keystroke replaces the chips instead of appending.
+  inst._onInput({
+    target: { dataset: { field: "pool-search" }, value: "zzz" },
+  });
+  assert.equal(pool.children.length, 0);
+  // Non-search inputs are ignored.
+  inst._onInput({ target: { dataset: { field: "show-all" }, value: "x" } });
+  assert.equal(inst._search, "zzz");
+});
+
+test("test_change_handler_ignores_pool_search_and_new_sensor", () => {
+  const inst = makeEditor(validForm());
+  inst._search = "";
+  let fullRenders = 0;
+  inst._render = () => { fullRenders += 1; };
+  // pool-search is handled live by _onInput; change (blur) must be a no-op.
+  inst._onChange({
+    target: { dataset: { field: "pool-search" }, value: "bedroom" },
+  });
+  assert.equal(inst._search, "");
+  assert.equal(fullRenders, 0);
+  // Selecting from the add-sensor select must not throw on a null row.
+  inst._onChange({
+    target: { dataset: { field: "new-sensor" }, value: "binary_sensor.x" },
+  });
+  assert.equal(fullRenders, 0);
 });

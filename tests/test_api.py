@@ -507,3 +507,6 @@ def test_index_page_has_tabs_panes_and_dark_theme(env):
     assert '<homealarm-card>' in html and '<homealarm-config>' in html
     assert 'id="pane-dashboard"' in html and 'id="pane-settings"' in html
     assert "prefers-color-scheme: dark" in html
+    # the dark block must come after the base body rule or it loses the
+    # specificity race and dark mode never applies
+    assert html.index("prefers-color-scheme: dark") > html.index("background: #fafafa")

@@ -73,7 +73,7 @@ const STYLE = `
 .card { container-type: inline-size; container-name: homealarm;
   background: var(--card-background-color, #fff); color: var(--primary-text-color, #212121);
   border-radius: var(--card-border-radius, 8px); padding: 12px; box-sizing: border-box; }
-.error { color: #b00020; font-size: 13px; padding: 4px 0; }
+.error { color: var(--error-color, #b00020); font-size: 13px; padding: 4px 0; }
 .banner { display: flex; align-items: center; gap: 8px; background: #fff3cd;
   color: #6a4d00; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px;
   font-weight: 600; }
@@ -115,7 +115,7 @@ button { font: inherit; }
 .btn { border: 1px solid var(--secondary-text-color, #9e9e9e); border-radius: 6px;
   background: transparent; color: inherit; padding: 3px 10px; font-size: 12px;
   cursor: pointer; }
-.btn.remove { color: #b00020; border-color: #b00020; }
+.btn.remove { color: var(--error-color, #b00020); border-color: var(--error-color, #b00020); }
 .filters { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .filters .chip { cursor: pointer; }
 .filters .chip.on { background: #03a9f4; border-color: #03a9f4; color: #fff; }

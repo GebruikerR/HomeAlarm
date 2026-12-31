@@ -39,27 +39,27 @@ const STYLE = `
 .card { container-type: inline-size; container-name: homealarmcfg;
   background: var(--card-background-color, #fff); color: var(--primary-text-color, #212121);
   border-radius: var(--card-border-radius, 8px); padding: 12px; box-sizing: border-box; }
-.error { color: #b00020; font-size: 13px; padding: 4px 0; }
+.error { color: var(--error-color, #b00020); font-size: 13px; padding: 4px 0; }
 .section { margin-top: 14px; }
 .section h2 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
 .field-errors { margin: 2px 0 6px; }
-.field-errors div { color: #b00020; font-size: 12px; }
+.field-errors div { color: var(--error-color, #b00020); font-size: 12px; }
 .room-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
   gap: 8px; }
-.room-tile { border: 2px solid #d0d0d0; border-radius: 8px; padding: 8px; }
+.room-tile { border: 2px solid var(--divider-color, #d0d0d0); border-radius: 8px; padding: 8px; }
 .room-tile .head { display: flex; align-items: center; gap: 6px; }
 .room-tile .name { font-weight: 600; font-size: 14px; flex: 1; }
 .room-tile.ignored .name { font-family: monospace; font-size: 13px; }
 .room-tile .head label { display: flex; gap: 3px; align-items: center;
   font-size: 12px; }
 .sensor-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center;
-  padding: 4px 0; border-top: 1px solid #eee; font-size: 12px; }
+  padding: 4px 0; border-top: 1px solid var(--divider-color, #eee); font-size: 12px; }
 .sensor-row .entity { font-family: monospace; font-size: 11px; flex: 1;
   overflow-wrap: anywhere; }
-.sensor-row .room { font-size: 11px; color: #616161; min-width: 72px; }
+.sensor-row .room { font-size: 11px; color: var(--secondary-text-color, #616161); min-width: 72px; }
 .group-title { font-weight: 600; font-size: 13px; margin: 10px 0 2px; }
 .edit-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
-  padding: 5px 0; border-top: 1px solid #eee; font-size: 13px; }
+  padding: 5px 0; border-top: 1px solid var(--divider-color, #eee); font-size: 13px; }
 .edit-row select, .edit-row input[type="text"], .edit-row input[type="number"] {
   font: inherit; font-size: 12px; padding: 2px 4px; }
 .edit-row input[type="number"] { width: 56px; }
@@ -67,18 +67,18 @@ const STYLE = `
 .edit-row label { display: flex; gap: 3px; align-items: center; font-size: 12px; }
 .edit-row .grow { flex: 1; }
 button { font: inherit; }
-.btn { border: 1px solid #9e9e9e; border-radius: 6px; background: transparent;
+.btn { border: 1px solid var(--secondary-text-color, #9e9e9e); border-radius: 6px; background: transparent;
   color: inherit; padding: 3px 10px; font-size: 12px; cursor: pointer;
   display: inline-flex; align-items: center; gap: 4px; }
-.btn.remove { color: #b00020; border-color: #b00020; padding: 3px 6px; }
+.btn.remove { color: var(--error-color, #b00020); border-color: var(--error-color, #b00020); padding: 3px 6px; }
 .add-form { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
 .add-form input[type="text"] { font: inherit; font-size: 12px; padding: 3px 6px;
-  border: 1px solid #9e9e9e; border-radius: 6px; background: transparent;
+  border: 1px solid var(--secondary-text-color, #9e9e9e); border-radius: 6px; background: transparent;
   color: inherit; }
 .pool-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
   margin-top: 8px; font-size: 12px; }
 .pool-controls input[type="text"] { font: inherit; font-size: 12px;
-  padding: 3px 6px; border: 1px solid #9e9e9e; border-radius: 6px;
+  padding: 3px 6px; border: 1px solid var(--secondary-text-color, #9e9e9e); border-radius: 6px;
   background: transparent; color: inherit; }
 .pool-controls label { display: flex; gap: 4px; align-items: center; }
 details.section { margin-top: 14px; }
@@ -86,12 +86,12 @@ details.section > summary { font-size: 14px; font-weight: 600; cursor: pointer;
   margin-bottom: 6px; }
 .pool { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .sensor-chip { display: inline-flex; align-items: center; gap: 4px;
-  border: 1px dashed #9e9e9e; border-radius: 999px; padding: 2px 8px;
+  border: 1px dashed var(--secondary-text-color, #9e9e9e); border-radius: 999px; padding: 2px 8px;
   font-size: 11px; font-family: monospace; cursor: pointer; background: transparent; }
 .level-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
-  padding: 4px 0; border-top: 1px solid #eee; font-size: 13px; }
+  padding: 4px 0; border-top: 1px solid var(--divider-color, #eee); font-size: 13px; }
 .level-row input[type="text"] { font: inherit; font-size: 12px; padding: 2px 4px;
-  border: 1px solid #9e9e9e; border-radius: 6px; background: transparent;
+  border: 1px solid var(--secondary-text-color, #9e9e9e); border-radius: 6px; background: transparent;
   color: inherit; width: 120px; }
 .swatch { width: 14px; height: 14px; border-radius: 4px; display: inline-block; }
 .mp-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
@@ -100,7 +100,7 @@ details.section > summary { font-size: 14px; font-weight: 600; cursor: pointer;
 .mp-row input[type="number"] { font: inherit; font-size: 12px; padding: 2px 4px;
   width: 56px; }
 .mp-row input[type="text"] { font: inherit; font-size: 12px; padding: 2px 4px;
-  border: 1px solid #9e9e9e; border-radius: 6px; background: transparent;
+  border: 1px solid var(--secondary-text-color, #9e9e9e); border-radius: 6px; background: transparent;
   color: inherit; width: 64px; }
 @container homealarmcfg (max-width: 600px) {
   .room-grid { grid-template-columns: 1fr; }
@@ -119,6 +119,7 @@ class HomealarmConfig extends HTMLElement {
     this._errors = [];
     this._search = "";
     this._showAll = false;
+    this._openSections = new Set();
   }
 
   setConfig(config) {
@@ -136,6 +137,7 @@ class HomealarmConfig extends HTMLElement {
   connectedCallback() {
     this.shadowRoot.addEventListener("click", (event) => this._onClick(event));
     this.shadowRoot.addEventListener("change", (event) => this._onChange(event));
+    this.shadowRoot.addEventListener("input", (event) => this._onInput(event));
     this._load();
   }
 
@@ -261,6 +263,15 @@ class HomealarmConfig extends HTMLElement {
     return entities;
   }
 
+  _poolChip(entity) {
+    const chip = this._el("span", "sensor-chip");
+    chip.dataset.action = "add-sensor-chip";
+    chip.dataset.entity = entity;
+    chip.innerHTML = ICON_GRIP;
+    chip.appendChild(this._el("span", null, entity));
+    return chip;
+  }
+
   _roomSensors(room) {
     return this._form.sensors.filter((s) => this._sensorRoomId(s) === room);
   }
@@ -286,6 +297,17 @@ class HomealarmConfig extends HTMLElement {
     if (className) el.className = className;
     if (text !== undefined) el.textContent = text;
     return el;
+  }
+
+  // Re-apply the open state of a collapsible section after a re-render
+  // replaced it: _openSections remembers what the user expanded.
+  _openAware(section, key) {
+    if (this._openSections.has(key)) section.open = true;
+    section.addEventListener("toggle", () => {
+      if (section.open) this._openSections.add(key);
+      else this._openSections.delete(key);
+    });
+    return section;
   }
 
   _render() {
@@ -384,12 +406,7 @@ class HomealarmConfig extends HTMLElement {
       section.appendChild(controls);
       const pool = this._el("div", "pool");
       for (const entity of this._poolEntities()) {
-        const chip = this._el("span", "sensor-chip");
-        chip.dataset.action = "add-sensor-chip";
-        chip.dataset.entity = entity;
-        chip.innerHTML = ICON_GRIP;
-        chip.appendChild(this._el("span", null, entity));
-        pool.appendChild(chip);
+        pool.appendChild(this._poolChip(entity));
       }
       section.appendChild(pool);
       const add = this._el("div", "add-form");
@@ -503,7 +520,7 @@ class HomealarmConfig extends HTMLElement {
   }
 
   _renderRules() {
-    const section = this._el("details", "section");
+    const section = this._openAware(this._el("details", "section"), "rules");
     section.appendChild(this._el("summary", null, "Rules"));
     const ruleErrors = this._renderErrors("rules");
     if (ruleErrors) section.appendChild(ruleErrors);
@@ -621,7 +638,7 @@ class HomealarmConfig extends HTMLElement {
   }
 
   _renderLevels() {
-    const section = this._el("details", "section");
+    const section = this._openAware(this._el("details", "section"), "levels");
     section.appendChild(this._el("summary", null, "Severity levels"));
     this._form.levels.forEach((level, index) => {
       const row = this._el("div", "level-row");
@@ -660,7 +677,7 @@ class HomealarmConfig extends HTMLElement {
   }
 
   _renderMultiPerson() {
-    const section = this._el("details", "section");
+    const section = this._openAware(this._el("details", "section"), "multiperson");
     section.appendChild(this._el("summary", null, "Multi-person"));
     const mp = this._form.multiperson;
     const row = this._el("div", "mp-row");
@@ -704,7 +721,7 @@ class HomealarmConfig extends HTMLElement {
   }
 
   _renderRecipients() {
-    const section = this._el("details", "section");
+    const section = this._openAware(this._el("details", "section"), "recipients");
     section.appendChild(this._el("summary", null, "Recipients"));
     this._form.recipients.forEach((recipient, index) => {
       const row = this._el("div", "edit-row");
@@ -771,16 +788,33 @@ class HomealarmConfig extends HTMLElement {
     }
   }
 
+  // Pool search re-renders only the chip pool in place: a full _render()
+  // would destroy the search input (and any chip mid-click) between the
+  // keystroke and the mouseup that follows it.
+  _onInput(event) {
+    const input = event.target;
+    if (!input.dataset || input.dataset.field !== "pool-search") return;
+    this._search = input.value || "";
+    this._renderPoolInPlace();
+  }
+
+  _renderPoolInPlace() {
+    const pool = this.shadowRoot.querySelector(".pool");
+    if (!pool) return;
+    while (pool.firstChild) pool.removeChild(pool.firstChild);
+    for (const entity of this._poolEntities()) {
+      pool.appendChild(this._poolChip(entity));
+    }
+  }
+
   _onChange(event) {
     const input = event.target;
     const field = input.dataset.field;
     if (!field) return;
     if (field === "new-level") return;
-    if (field === "pool-search") {
-      this._search = input.value || "";
-      this._render();
-      return;
-    }
+    if (field === "new-sensor") return;
+    // Pool search is handled live by the input listener (_onInput).
+    if (field === "pool-search") return;
     if (field === "show-all") {
       this._showAll = input.checked;
       this._render();
