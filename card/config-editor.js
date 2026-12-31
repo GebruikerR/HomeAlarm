@@ -35,10 +35,19 @@ const CONDITIONS = [
 ];
 
 const STYLE = `
-:host { display: block; font-family: var(--primary-font-family, sans-serif); }
+:host { display: block; font-family: var(--primary-font-family, sans-serif); color-scheme: light dark; }
 .card { container-type: inline-size; container-name: homealarmcfg;
   background: var(--card-background-color, #fff); color: var(--primary-text-color, #212121);
   border-radius: var(--card-border-radius, 8px); padding: 12px; box-sizing: border-box; }
+@media (prefers-color-scheme: dark) {
+  :host {
+    --card-background-color: #1c1c1e;
+    --primary-text-color: #e6e6e6;
+    --secondary-text-color: #9e9e9e;
+    --divider-color: rgba(255, 255, 255, .12);
+    --error-color: #ff8a80;
+  }
+}
 .error { color: var(--error-color, #b00020); font-size: 13px; padding: 4px 0; }
 .section { margin-top: 14px; }
 .section h2 { font-size: 14px; font-weight: 600; margin: 0 0 6px; }
