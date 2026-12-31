@@ -66,8 +66,7 @@ jobs:
       - name: yamllint
         uses: frenck/action-yamllint@v1.5
 
-  build:
-  ui:
+  build-ui:
     name: Build React UI (shadcn)
     runs-on: ubuntu-latest
     steps:
@@ -104,6 +103,8 @@ jobs:
       - name: Lint (optional)
         run: |
           cd ui && npm run lint || true
+
+  build:
     name: Build add-on image and smoke test
     runs-on: ubuntu-latest
     steps:

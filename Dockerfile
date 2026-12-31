@@ -1,3 +1,12 @@
+# Build stage: compile the React UI into ui/dist (no Node runtime at runtime).
+FROM node:24 AS ui-builder
+WORKDIR /app/ui
+COPY ui/package.json ui/package-lock.json* ./
+RUN npm ci
+COPY ui/ ./
+RUN npm run build
+
+# Runtime stage: slim Python image, stdlib-only daemon.
 FROM python:3.12-slim
 
 # The daemon's only third-party dependency is PyYAML (config parsing);
@@ -5,13 +14,15 @@ FROM python:3.12-slim
 COPY requirements.txt /app/requirements.txt
 RUN pip install --no-cache-dir -r /app/requirements.txt
 
-# The daemon package and the Lovelace card both ship in the image: the
-# daemon serves the card read-only at /card/ (with CORS), and run.sh also
-# publishes it into HA's www folder when that folder is mounted.
+# Copy the daemon package and the Lovelace card.
 COPY homealarm/ /app/homealarm/
 COPY card/ /app/card/
 COPY run.sh /app/run.sh
 RUN chmod a+x /app/run.sh
+
+# Copy the built UI assets into /app/ui/dist so the daemon serves them
+# at / (with /classic as the legacy escape hatch).
+COPY --from=ui-builder /app/ui/dist /app/ui/dist
 
 WORKDIR /app
 CMD [ "/app/run.sh" ]
