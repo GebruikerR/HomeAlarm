@@ -301,6 +301,21 @@ test("test_room_panel_history_newest_first", () => {
   assert.equal(rows.length, 2);
   assert.ok(rows[0].includes("09:00"), "newest visit first, got: " + rows[0]);
   assert.ok(rows[1].includes("08:00"), "older visit below, got: " + rows[1]);
+  // The rows live in one scrollable container, in that same order.
+  const histories = descendants(el.shadowRoot)
+    .filter((e) => e.className === "room-history");
+  assert.equal(histories.length, 1);
+  assert.deepEqual(histories[0].children.map((c) => c.textContent), rows);
+});
+
+test("test_room_history_list_is_capped_and_scrollable", async () => {
+  // Many visits a day must not stretch the room panel unboundedly: the
+  // history list gets the same capped, scrollable treatment as .timeline.
+  const source = await readFile(
+    new URL("../card/homealarm-card.js", import.meta.url), "utf8");
+  const rule = source.match(/\.room-history \{[^}]*\}/)[0];
+  assert.match(rule, /max-height: 320px;/);
+  assert.match(rule, /overflow-y: auto;/);
 });
 
 test("test_post_sends_bearer_token", async () => {
