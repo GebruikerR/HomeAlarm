@@ -498,3 +498,12 @@ def test_index_route_serves_full_dashboard(env):
     assert './card/config-editor.js"' in html
     # the API token is injected so the cards can write
     assert "__API_TOKEN__" not in html
+
+
+def test_index_page_has_tabs_panes_and_dark_theme(env):
+    with urllib.request.urlopen(env.base + "/", timeout=5) as response:
+        html = response.read().decode()
+    assert 'data-tab="dashboard"' in html and 'data-tab="settings"' in html
+    assert '<homealarm-card>' in html and '<homealarm-config>' in html
+    assert 'id="pane-dashboard"' in html and 'id="pane-settings"' in html
+    assert "prefers-color-scheme: dark" in html

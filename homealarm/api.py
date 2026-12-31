@@ -55,16 +55,41 @@ INDEX_HTML = """<!doctype html>
     --divider-color: rgba(0, 0, 0, .12);
     --primary-color: #03a9f4;
   }
+  /* HA ingress injects none of HA's CSS variables, so dark mode comes from
+     the OS/browser preference instead. */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --card-background-color: #1c1c1e;
+      --primary-text-color: #e6e6e6;
+      --secondary-text-color: #9e9e9e;
+      --divider-color: rgba(255, 255, 255, .12);
+    }
+    body { background: #111; }
+  }
   body { font-family: system-ui, sans-serif; margin: 0; padding: 1rem;
          background: #fafafa; color: var(--primary-text-color); }
-  h1 { font-size: 1.2rem; margin: 0 0 1rem; }
-  homealarm-card, homealarm-config { display: block; margin-bottom: 1rem; }
+  .page { max-width: 1200px; margin: 0 auto; }
+  h1 { font-size: 1.2rem; margin: 0 0 .75rem; }
+  .tabs { display: flex; gap: 8px; margin-bottom: 1rem; }
+  .tabs button { font: inherit; font-size: 14px; font-weight: 600;
+    border: none; background: transparent; color: var(--secondary-text-color);
+    padding: 8px 14px; cursor: pointer; border-radius: 999px; }
+  .tabs button.on { color: var(--primary-text-color);
+    box-shadow: inset 0 -2px 0 var(--primary-color);
+    background: var(--card-background-color); }
+  homealarm-card, homealarm-config { display: block; }
 </style>
 </head>
 <body>
+<div class="page">
 <h1>Home Alarm</h1>
-<homealarm-card></homealarm-card>
-<homealarm-config></homealarm-config>
+<div class="tabs">
+<button type="button" class="on" data-tab="dashboard">Dashboard</button>
+<button type="button" data-tab="settings">Settings</button>
+</div>
+<section id="pane-dashboard"><homealarm-card></homealarm-card></section>
+<section id="pane-settings" hidden><homealarm-config></homealarm-config></section>
+</div>
 <script type="module">
 import "./card/homealarm-card.js";
 import "./card/config-editor.js";
@@ -74,6 +99,17 @@ const token = "__API_TOKEN__";
 const base = location.pathname.replace(/\/+$/, "");
 document.querySelector("homealarm-card").setConfig({ token, api_base: base });
 document.querySelector("homealarm-config").setConfig({ token, api_base: base });
+for (const button of document.querySelectorAll("[data-tab]")) {
+  button.addEventListener("click", () => {
+    const name = button.dataset.tab;
+    for (const other of document.querySelectorAll("[data-tab]")) {
+      other.classList.toggle("on", other === button);
+    }
+    for (const pane of document.querySelectorAll("section[id^=pane-]")) {
+      pane.hidden = pane.id !== "pane-" + name;
+    }
+  });
+}
 </script>
 </body>
 </html>
