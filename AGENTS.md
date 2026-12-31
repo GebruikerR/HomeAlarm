@@ -6,6 +6,35 @@ a room state machine, evaluates rules, notifies caregivers and serves a JSON
 API; a vanilla-JS Lovelace card (`card/`, no build step); an HA add-on
 wrapper (`addon/`).
 
+## Work via issues and pull requests
+
+Work is tracked in GitHub issues; every change lands through a pull
+request. There are no direct commits to `main` and no exceptions — doc-only
+and config-only changes included.
+
+- **Open an issue for the work.** Bugs, features and chores start as an
+  issue (`gh issue create`); keep it updated as scope becomes clear.
+- **A PR does not need an issue**, but when a change resolves an issue its
+  PR body must close it with a closing keyword — `Closes #123` (or
+  `Fixes #123`) — so GitHub closes it automatically on merge. Never close
+  by hand what a PR resolves.
+- **Branch first.** Create a feature branch off `main` before touching any
+  file (`feat/<topic>`, `fix/<topic>`, `docs/<topic>`, `chore/<topic>`,
+  kebab-case). Never work on `main` itself.
+- **Commit on the branch.** Focused commits, imperative summary (see
+  Conventions below).
+- **Test before opening.** Run the relevant suites locally (see Tests)
+  plus any linters CI enforces; the PR must be green-ready.
+- **Push the branch and open a PR** with `gh pr create` (gh is installed
+  and authenticated on this machine). Title: imperative summary. Body:
+  what changed, why, how it was tested (paste test output), and the
+  `Closes #N` line when applicable.
+- **CI must pass.** Never leave a red PR; fix forward on the same branch
+  and push again.
+- **Merging is the user's decision.** Agents never merge their own PRs and
+  never push to `main` — wait for the user to merge, or for an explicit
+  instruction to merge.
+
 ## Develop locally — never use the release workflow to iterate
 
 The release flow (commit → push → GitHub release → update add-on) is for
@@ -83,7 +112,8 @@ version they want before touching anything.
 ## Conventions
 
 - Commit messages: imperative summary; prefix `[skip ci]` for
-  doc/config-only changes. Commit locally; **push only when the user asks**.
+  doc/config-only changes. Push the feature branch and open a PR per the
+  workflow above; **never push to `main`, never merge your own PR**.
 - Keep `config.example.yaml` generic: no real entity ids, device models,
   area names or personal names — it is the public template (and pinned by
   `tests/test_config.py`).
