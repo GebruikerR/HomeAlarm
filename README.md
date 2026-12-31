@@ -1,43 +1,43 @@
 # Home Alarm
 
 Config-driven presence tracking for an elderly person, running as a Home
-Assistant add-on daemon on a HAOS laptop, with a custom Lovelace card for
-caregivers. The daemon reads binary-sensor presence from HA, keeps a
+Assistant add-on daemon on an HAOS laptop, with a custom Lovelace card
+for caregivers. The daemon reads binary-sensor presence from HA, keeps a
 room-by-room presence state machine, evaluates per-room rules, pauses
 non-persistent rules while multiple people are home, notifies caregivers,
-and serves a JSON + authenticated write API that the card consumes.
+and serves a JSON API (open read endpoints, token-authenticated writes)
+that the card consumes.
 
 The add-on's sidebar page has Dashboard and Settings tabs; on first boot
-with an empty config the daemon adopts discovered presence sensors so the dashboard shows real data.
-
-See `docs/superpowers/specs/2026-12-29-homealarm-design.md` (spec) and
-`docs/superpowers/plans/2026-12-29-homealarm.md` (plan).
+with an empty config the daemon adopts discovered presence sensors so the
+dashboard shows real data.
 
 ## Installation
 
 ### As an HA add-on
 
-1. Copy the `addon/` directory (plus the `homealarm/` package) into your
-   add-on repository structure, or install the add-on from its repository.
-   The add-on manifest is `addon/config.yaml` (slug `homealarm`, started
-   with HA services, boot auto).
-2. The daemon runs `python3 -m homealarm --config /config/homealarm.yaml`
-   (see `addon/run.sh`). Put your config at `/config/homealarm.yaml` in the
-   add-on's data directory; the SQLite timeline database is created next to
-   it as `homealarm.db`.
-3. Provide the HA connection through the add-on options / environment:
-   - `HA_BASE_URL` — HA base URL (inside the add-on container this is
-     normally `http://homeassistant:8123`; the daemon's default when unset).
-   - `HA_TOKEN` — long-lived access token (HA > Settings > People > your
-     user > Security > Long-lived access tokens).
-4. Optional environment knobs:
-   - `HOMEALARM_API_TOKEN` — bearer token for the write API
-     (default `homealarm`; change this in production).
-   - `HOMEALARM_POLL_INTERVAL` — poll interval in seconds (default 15).
-   - `HOMEALARM_CONFIG` / `--config` — config path
-     (default `/config/homealarm.yaml`).
-   - `--host` (default `0.0.0.0`), `--port` (default 8300), `--db`
-     (default `homealarm.db` next to the config file).
+The repository is the add-on: the manifest is `config.yaml` at the repo
+root (slug `homealarm`, started with HA services, boot auto), the
+entrypoint is `run.sh`, and `repository.json` declares the add-on for the
+store.
+
+1. In HA, add this repository as a custom add-on repository (Settings >
+   Add-ons > Add-on store > ⋮ > Repositories), then install **Home Alarm**.
+2. Set the add-on options:
+   - `ha_url` — HA base URL. When unset, the daemon probes the standard
+     add-on addresses (`http://homeassistant:8123`, then
+     `http://homeassistant`) and uses the first that answers.
+   - `ha_token` — long-lived access token (HA > your user profile >
+     Security > Long-lived access tokens).
+   - `api_token` — bearer token for the write API (default `homealarm`;
+     change this in production).
+   - `poll_interval` — poll interval in seconds (default 15).
+
+   `run.sh` maps these onto the daemon's environment variables, listed
+   under [Daemon knobs](#daemon-knobs).
+3. The daemon keeps its state in the add-on's data directory (`/data`):
+   the config is `/data/homealarm.yaml`, and the SQLite timeline database
+   is created next to it as `homealarm.db`. Both survive restarts.
 
 ### Local development (fast iteration)
 
@@ -71,14 +71,14 @@ daemon) and live reload: `docs/dev-loop.md`. Agent-facing workflow summary:
 
 ## Configuration
 
-Configuration lives in one YAML file (the add-on uses
-`/config/homealarm.yaml`; the repo's `config.example.yaml` is a generic
-template — replace its placeholder entity ids with your own). The daemon is
-the single owner of config: every write through the
-API persists the whole config back to that file and bumps the stored
-`config_version`. The visual editor (`docs/dashboard.md`) is the validated
-writer; the YAML is the background storage format and is safe to edit by
-hand between restarts.
+Configuration lives in one YAML file — the add-on keeps it at
+`/data/homealarm.yaml`, next to the SQLite database. The repo's
+`config.example.yaml` is a generic template; replace its placeholder
+entity ids with your own. The daemon is the single owner of config: every
+write through the API persists the whole config back to that file and
+bumps the stored `config_version`. The visual editor (`docs/dashboard.md`)
+is the validated writer; the YAML is the background storage format and is
+safe to edit by hand between restarts.
 
 Rooms are not declared in the config: they are the HA areas (discovered
 over the websocket area registry) minus the areas listed in `ignore_rooms`,
@@ -118,6 +118,21 @@ below.
   `pushover`. One notification is sent per recipient per fired alarm. The
   platform senders are thin stubs wired at deploy time; a failing sender is
   logged and does not stop the loop or the other recipients.
+
+### Daemon knobs
+
+Runtime settings for the daemon itself:
+
+- `HA_BASE_URL`, `HA_TOKEN` — HA connection (the add-on's `ha_url` /
+  `ha_token` options map onto these).
+- `HOMEALARM_API_TOKEN` — bearer token for write endpoints (default
+  `homealarm`; change it in production).
+- `HOMEALARM_POLL_INTERVAL` — poll interval in seconds (default 15).
+- `HOMEALARM_CONFIG` / `--config` — config path (daemon default
+  `/config/homealarm.yaml`; the add-on's `run.sh` passes
+  `/data/homealarm.yaml`).
+- `--host` (default `0.0.0.0`), `--port` (default 8300), `--db` (default
+  `homealarm.db` next to the config file).
 
 ### Write-back entities
 
