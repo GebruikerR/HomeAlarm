@@ -663,3 +663,51 @@ test("test_ignored_area_rules_render_and_stay_editable", async () => {
   assert.equal(posted.config.rules[0].when, "longer than 90m");
   globalThis.fetch = undefined;
 });
+
+// --- Dashboard redesign Task 4: filtered pool, chip add, collapsibles ---
+
+test("test_pool_entities_defaults_to_binary_sensors_with_search_and_show_all", () => {
+  const inst = makeEditor(configToForm({ levels: ["normal"], sensors: [] }));
+  inst._entities = ["binary_sensor.a_presence", "sensor.temp", "update.ha_upd"];
+  assert.deepEqual(inst._poolEntities(), ["binary_sensor.a_presence"]);
+  inst._showAll = true;
+  assert.deepEqual(inst._poolEntities(),
+    ["binary_sensor.a_presence", "sensor.temp", "update.ha_upd"]);
+  inst._search = "upd";
+  assert.deepEqual(inst._poolEntities(), ["update.ha_upd"]);
+});
+
+test("test_pool_renders_filtered_chips_and_click_adds_sensor", () => {
+  const inst = makeEditor(configToForm({ levels: ["normal"], sensors: [] }));
+  inst._entities = ["binary_sensor.a_presence", "sensor.temp", "update.ha_upd"];
+  const section = inst._renderRooms();
+  const chips = descendants(section)
+    .filter((e) => e.className === "sensor-chip");
+  assert.equal(chips.length, 1);
+  assert.equal(chips[0].dataset.entity, "binary_sensor.a_presence");
+  assert.equal(chips[0].dataset.action, "add-sensor-chip");
+  const search = descendants(section)
+    .find((e) => e.dataset && e.dataset.field === "pool-search");
+  assert.ok(search, "pool search input renders");
+  const showAll = descendants(section)
+    .find((e) => e.dataset && e.dataset.field === "show-all");
+  assert.ok(showAll, "show-all checkbox renders");
+  inst._save = async (mutate) => { mutate(inst._form); };
+  inst._onClick({ target: { closest: () => chips[0] } });
+  assert.deepEqual(inst._form.sensors, [
+    { entity: "binary_sensor.a_presence", room: null, zones: [],
+      countPeople: false },
+  ]);
+});
+
+test("test_non_room_sections_render_as_collapsible_details", () => {
+  const inst = makeEditor(validForm());
+  for (const method of ["_renderRules", "_renderLevels",
+                        "_renderMultiPerson", "_renderRecipients"]) {
+    const section = inst[method]();
+    assert.equal(section.tagName, "DETAILS", `${method} renders <details>`);
+    assert.ok(section.classList.contains("section"));
+    assert.ok(section.children.some((c) => c.tagName === "SUMMARY"),
+      `${method} has a summary heading`);
+  }
+});

@@ -75,10 +75,19 @@ button { font: inherit; }
 .add-form input[type="text"] { font: inherit; font-size: 12px; padding: 3px 6px;
   border: 1px solid #9e9e9e; border-radius: 6px; background: transparent;
   color: inherit; }
+.pool-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+  margin-top: 8px; font-size: 12px; }
+.pool-controls input[type="text"] { font: inherit; font-size: 12px;
+  padding: 3px 6px; border: 1px solid #9e9e9e; border-radius: 6px;
+  background: transparent; color: inherit; }
+.pool-controls label { display: flex; gap: 4px; align-items: center; }
+details.section { margin-top: 14px; }
+details.section > summary { font-size: 14px; font-weight: 600; cursor: pointer;
+  margin-bottom: 6px; }
 .pool { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .sensor-chip { display: inline-flex; align-items: center; gap: 4px;
-  border: 1px dashed #9e9e9e; border-radius: 10px; padding: 2px 8px;
-  font-size: 11px; font-family: monospace; cursor: grab; background: transparent; }
+  border: 1px dashed #9e9e9e; border-radius: 999px; padding: 2px 8px;
+  font-size: 11px; font-family: monospace; cursor: pointer; background: transparent; }
 .level-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center;
   padding: 4px 0; border-top: 1px solid #eee; font-size: 13px; }
 .level-row input[type="text"] { font: inherit; font-size: 12px; padding: 2px 4px;
@@ -108,6 +117,8 @@ class HomealarmConfig extends HTMLElement {
     this._entities = [];
     this._error = null;
     this._errors = [];
+    this._search = "";
+    this._showAll = false;
   }
 
   setConfig(config) {
@@ -232,6 +243,24 @@ class HomealarmConfig extends HTMLElement {
     return this._entities.filter((entity) => !assigned.has(entity));
   }
 
+  // The chip pool the user adds from: unassigned entities, filtered to
+  // binary_sensor entities by default (the rest of HA's registry is noise),
+  // all unassigned entities when "show all" is on, and narrowed by the
+  // case-insensitive search substring.
+  _poolEntities() {
+    let entities = this._availableEntities();
+    if (!this._showAll) {
+      entities = entities.filter(
+        (entity) => entity.startsWith("binary_sensor."));
+    }
+    const search = (this._search || "").toLowerCase();
+    if (search) {
+      entities = entities.filter(
+        (entity) => entity.toLowerCase().includes(search));
+    }
+    return entities;
+  }
+
   _roomSensors(room) {
     return this._form.sensors.filter((s) => this._sensorRoomId(s) === room);
   }
@@ -337,9 +366,26 @@ class HomealarmConfig extends HTMLElement {
 
     const available = this._availableEntities();
     if (available.length) {
+      const controls = this._el("div", "pool-controls");
+      const search = this._el("input");
+      search.type = "text";
+      search.placeholder = "search entities";
+      search.dataset.field = "pool-search";
+      search.value = this._search || "";
+      controls.appendChild(search);
+      const showAllLabel = this._el("label", null);
+      const showAll = this._el("input");
+      showAll.type = "checkbox";
+      showAll.checked = Boolean(this._showAll);
+      showAll.dataset.field = "show-all";
+      showAllLabel.appendChild(showAll);
+      showAllLabel.appendChild(document.createTextNode("show all entities"));
+      controls.appendChild(showAllLabel);
+      section.appendChild(controls);
       const pool = this._el("div", "pool");
-      for (const entity of available) {
+      for (const entity of this._poolEntities()) {
         const chip = this._el("span", "sensor-chip");
+        chip.dataset.action = "add-sensor-chip";
         chip.dataset.entity = entity;
         chip.innerHTML = ICON_GRIP;
         chip.appendChild(this._el("span", null, entity));
@@ -457,8 +503,8 @@ class HomealarmConfig extends HTMLElement {
   }
 
   _renderRules() {
-    const section = this._el("div", "section");
-    section.appendChild(this._el("h2", null, "Rules"));
+    const section = this._el("details", "section");
+    section.appendChild(this._el("summary", null, "Rules"));
     const ruleErrors = this._renderErrors("rules");
     if (ruleErrors) section.appendChild(ruleErrors);
     for (const room of this._form.rooms) {
@@ -575,8 +621,8 @@ class HomealarmConfig extends HTMLElement {
   }
 
   _renderLevels() {
-    const section = this._el("div", "section");
-    section.appendChild(this._el("h2", null, "Severity levels"));
+    const section = this._el("details", "section");
+    section.appendChild(this._el("summary", null, "Severity levels"));
     this._form.levels.forEach((level, index) => {
       const row = this._el("div", "level-row");
       row.dataset.index = String(index);
@@ -614,8 +660,8 @@ class HomealarmConfig extends HTMLElement {
   }
 
   _renderMultiPerson() {
-    const section = this._el("div", "section");
-    section.appendChild(this._el("h2", null, "Multi-person"));
+    const section = this._el("details", "section");
+    section.appendChild(this._el("summary", null, "Multi-person"));
     const mp = this._form.multiperson;
     const row = this._el("div", "mp-row");
     row.dataset.field = "multiperson";
@@ -658,8 +704,8 @@ class HomealarmConfig extends HTMLElement {
   }
 
   _renderRecipients() {
-    const section = this._el("div", "section");
-    section.appendChild(this._el("h2", null, "Recipients"));
+    const section = this._el("details", "section");
+    section.appendChild(this._el("summary", null, "Recipients"));
     this._form.recipients.forEach((recipient, index) => {
       const row = this._el("div", "edit-row");
       row.dataset.index = String(index);
@@ -706,6 +752,8 @@ class HomealarmConfig extends HTMLElement {
     const action = target.dataset.action;
     if (action === "add-sensor") {
       this._addSensor();
+    } else if (action === "add-sensor-chip") {
+      this._addSensorChip(target.dataset.entity);
     } else if (action === "remove-sensor") {
       this._removeSensor(target.dataset.entity);
     } else if (action === "add-rule") {
@@ -728,6 +776,16 @@ class HomealarmConfig extends HTMLElement {
     const field = input.dataset.field;
     if (!field) return;
     if (field === "new-level") return;
+    if (field === "pool-search") {
+      this._search = input.value || "";
+      this._render();
+      return;
+    }
+    if (field === "show-all") {
+      this._showAll = input.checked;
+      this._render();
+      return;
+    }
     if (field === "ignore-room") {
       const areaId = input.dataset.room;
       return this._save((form) => {
@@ -842,6 +900,15 @@ class HomealarmConfig extends HTMLElement {
   _addSensor() {
     const select = this.shadowRoot.querySelector('[data-field="new-sensor"]');
     const entity = select ? select.value : "";
+    if (!entity) return;
+    this._errors = [];
+    this._save((form) => {
+      form.sensors.push({ entity, room: null, zones: [], countPeople: false });
+    });
+  }
+
+  // Pool chip click: same add path as the select, with the chip's entity.
+  _addSensorChip(entity) {
     if (!entity) return;
     this._errors = [];
     this._save((form) => {
