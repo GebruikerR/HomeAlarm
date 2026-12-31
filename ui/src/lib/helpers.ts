@@ -1,4 +1,26 @@
-export function filterEvents(events, filters) {
+export interface TimelineLikeEvent {
+  room: string;
+  kind: string;
+  level?: string;
+  zone?: string | null;
+  ts: string;
+}
+
+export interface EventFilters {
+  rooms?: string[];
+  severities?: string[];
+  alarmsOnly?: boolean;
+}
+
+export interface PeopleState {
+  target_counts: Record<string, number>;
+  occupied_rooms: string[];
+}
+
+export function filterEvents(
+  events: TimelineLikeEvent[],
+  filters: EventFilters | null
+): TimelineLikeEvent[] {
   const f = filters || {};
   const rooms = f.rooms && f.rooms.length ? new Set(f.rooms) : null;
   const severities =
@@ -8,18 +30,18 @@ export function filterEvents(events, filters) {
     if (rooms && !rooms.has(event.room)) return false;
     if (severities) {
       if (event.kind !== "alarm") return false;
-      if (!severities.has(event.level)) return false;
+      if (!severities.has(event.level || "")) return false;
     }
     return true;
   });
 }
 
-export function formatDuration(ms) {
+export function formatDuration(ms: number): string {
   const minutes = Math.floor(Math.max(0, ms) / 60_000);
   return `${minutes}m`;
 }
 
-export function formatSince(ts, now) {
+export function formatSince(ts: string, now: Date): string {
   const date = new Date(ts);
   const sameDay =
     date.getFullYear() === now.getFullYear() &&
@@ -33,16 +55,20 @@ export function formatSince(ts, now) {
   return `${mo}-${dd} ${hh}:${mm}`;
 }
 
-export function peopleHome(state) {
+export function peopleHome(state: PeopleState): number {
   const counts = Object.values(state.target_counts || {});
   if (counts.length) {
-    const sum = counts.reduce((sum, count) => sum + count, 0);
+    const sum = counts.reduce((acc: number, count: number) => acc + count, 0);
     return sum > 0 ? sum : state.occupied_rooms.length;
   }
   return state.occupied_rooms.length;
 }
 
-export function whenString(condition: string, time?: string, minutes?: number) {
+export function whenString(
+  condition: string,
+  time: string | null | undefined,
+  minutes: number | null | undefined
+): string {
   if (condition === "in_room_after") return `after ${time}`;
   if (condition === "present_still_gt") {
     return `still for longer than ${minutes}m`;

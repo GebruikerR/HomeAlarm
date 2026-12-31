@@ -1,4 +1,4 @@
-import { test, expect, beforeEach, afterEach, vi } from "vitest";
+import { test, expect, vi, beforeEach, afterEach } from "vitest";
 import { apiFetch } from "./api";
 import type { State } from "./types";
 
