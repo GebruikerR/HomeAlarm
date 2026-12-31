@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 vi.stubGlobal("fetch", async (url: string | RequestInfo, init?: RequestInit) => {
-  const urlStr = typeof url === "string" ? url : (url as URL).toString();
+  const urlStr = typeof url === "string" ? url : (url as any).url || (url as any).toString();
   const pathname = new URL(urlStr).pathname;
   const route = pathname.split("?")[0];
 
@@ -66,7 +66,7 @@ test("apiFetch GET /state works with token", async () => {
 test("apiFetch auto-retries on 409 then succeeds", async () => {
   let attempts = 0;
   vi.stubGlobal("fetch", async (url: string | RequestInfo, init?: RequestInit) => {
-    const urlStr = typeof url === "string" ? url : (url as URL).toString();
+    const urlStr = typeof url === "string" ? url : (url as any).url || (url as any).toString();
     const pathname = new URL(urlStr).pathname;
     const route = pathname.split("?")[0];
 

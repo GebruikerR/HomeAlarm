@@ -13,5 +13,5 @@ No conflicts detected. All dependencies are forward-only (Task 4 depends on Task
 - Task 1: complete (Task 1: Daemon Static File Serving)
 - Task 2: complete (Task 2: UI Scaffold)  
 - Task 3: complete (Task 3: Typed API Client & Polling Hook) & Hooks
-- Task 4: [pending] Dashboard Components
+- Task 4: complete (Task 4: Dashboard Components)
 - Task 5: [pending] Docker/CI/Docs

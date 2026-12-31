@@ -15,20 +15,16 @@ test("formatSince renders HH:MM for today, dated otherwise", () => {
 });
 
 test("peopleHome sums target counts, else counts rooms", () => {
-  // With counts
   expect(peopleHome({ target_counts: { fp300: 2 }, occupied_rooms: [] })).toBe(2);
-  // Without counts, falls back to occupied rooms
   expect(peopleHome({ target_counts: {}, occupied_rooms: ["bedroom", "hall"] })).toBe(2);
-  // With zero counts falls back to rooms
   expect(peopleHome({ target_counts: { fp300: 0 }, occupied_rooms: [] })).toBe(0);
-  // With zero counts + occupied rooms fallback
   expect(peopleHome({ target_counts: { fp300: 0 }, occupied_rooms: ["bedroom"] })).toBe(1);
 });
 
 test("filterEvents with no filters returns everything", () => {
   const events = [
-    { room: "a", kind: "enter" },
-    { room: "b", kind: "alarm", level: "urgent" },
+    { room: "a", kind: "enter", ts: "2026-12-31T10:00:00" },
+    { room: "b", kind: "alarm", level: "urgent", ts: "2026-12-31T10:05:00" },
   ];
   expect(filterEvents(events, {})).toEqual(events);
   expect(filterEvents(events, null)).toEqual(events);
@@ -36,11 +32,11 @@ test("filterEvents with no filters returns everything", () => {
 
 test("filterEvents keeps only alarms of selected severities", () => {
   const events = [
-    { room: "a", kind: "alarm", level: "urgent" },
-    { room: "b", kind: "alarm", level: "normal" },
+    { room: "a", kind: "alarm", level: "urgent", ts: "2026-12-31T10:00:00" },
+    { room: "b", kind: "alarm", level: "normal", ts: "2026-12-31T10:05:00" },
   ];
   expect(filterEvents(events, { severities: ["urgent"] })).toEqual([
-    { room: "a", kind: "alarm", level: "urgent" },
+    { room: "a", kind: "alarm", level: "urgent", ts: "2026-12-31T10:00:00" },
   ]);
 });
 
