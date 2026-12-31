@@ -20,15 +20,22 @@ The daemon serves two things that make this the fastest card loop:
   no restart.
 
 ```
-python -m homealarm --config config.example.yaml
+python -m homealarm --config config.dev.yaml
 ```
 
-It reads `.env` (gitignored) for `HA_BASE_URL` and `HA_TOKEN`, so the daemon
-polls the **live HA** and the page shows real data. Open
-`http://localhost:8300/`, edit `card/*.js`, refresh.
+`config.dev.yaml` is a local, gitignored copy of `config.example.yaml` —
+replace the example's placeholder sensor ids with real ones from your HA (a
+running daemon lists them at `GET /sensors`). The daemon reads `.env`
+(gitignored) for `HA_BASE_URL` and `HA_TOKEN`, so it polls the **live HA**
+and the page shows real data. Open `http://localhost:8300/`, edit
+`card/*.js`, refresh.
 
 Caveats:
 
+- **Write-back collision:** every poll the daemon writes `sensor.homealarm`
+  and `binary_sensor.homealarm_multi_person` to HA. If the production add-on
+  runs at the same time, the two daemons overwrite each other's values there
+  every 15 s. There is no flag to disable write-back — run one or the other.
 - ES-module caching: `/card/` responses carry no `Cache-Control`, so a plain
   refresh may serve the old module. Use a hard refresh (Ctrl+Shift+R) or
   DevTools → Network → Disable cache.

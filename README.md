@@ -39,22 +39,42 @@ See `docs/superpowers/specs/2026-12-29-homealarm-design.md` (spec) and
    - `--host` (default `0.0.0.0`), `--port` (default 8300), `--db`
      (default `homealarm.db` next to the config file).
 
-### Manually (development)
+### Local development (fast iteration)
 
-From the project root, with Python 3.11+ and `pytest` installed:
+Do not use the release workflow (push → GitHub release → update add-on) to
+iterate on code — it is for shipping only. The daemon serves the card files
+straight from the working tree, so a browser refresh is all it takes to see
+a change.
 
-```
-python -m homealarm --config config.example.yaml
-```
+1. Create a local config (gitignored): copy `config.example.yaml` to
+   `config.dev.yaml` and replace the placeholder sensor ids with real ones
+   from your HA. A running daemon lists all entity ids at `GET /sensors`;
+   a sensor's room is the HA area it is assigned to.
+2. Put `HA_BASE_URL` and `HA_TOKEN` (a long-lived access token) in `.env`
+   (gitignored). It is read from the working directory, so always start the
+   daemon from the project root.
+3. Start the daemon (Python 3.11+):
 
-It reads `.env` (gitignored) for `HA_BASE_URL` and `HA_TOKEN` if they are
-not already set in the environment.
+   ```
+   python -m homealarm --config config.dev.yaml
+   ```
+
+4. Open **http://localhost:8300/** — a standalone dashboard with live data;
+   the API token is injected server-side, so no auth setup is needed.
+5. Edit `card/*.js` or `homealarm/*.py` and refresh. Use a hard refresh
+   (Ctrl+F5) after card changes: the daemon sends no `Cache-Control` on
+   `/card/*` and browsers cache ES modules aggressively.
+
+Iterating inside the real HA dashboard (dev resources pointed at the local
+daemon) and live reload: `docs/dev-loop.md`. Agent-facing workflow summary:
+`AGENTS.md`.
 
 ## Configuration
 
 Configuration lives in one YAML file (the add-on uses
-`/config/homealarm.yaml`; `config.example.yaml` in the repo is a working
-example). The daemon is the single owner of config: every write through the
+`/config/homealarm.yaml`; the repo's `config.example.yaml` is a generic
+template — replace its placeholder entity ids with your own). The daemon is
+the single owner of config: every write through the
 API persists the whole config back to that file and bumps the stored
 `config_version`. The visual editor (`docs/dashboard.md`) is the validated
 writer; the YAML is the background storage format and is safe to edit by
@@ -65,51 +85,17 @@ over the websocket area registry) minus the areas listed in `ignore_rooms`,
 and a sensor's room is the HA area that sensor is assigned to. The config
 only declares sensors, rules, and the ignore list.
 
-```yaml
-sensors:
-  - entity: binary_sensor.fp2_bedroom     # HA entity id
-    zones: [bed, walkpast]                # optional, FP300 zones
-    count_people: true                    # use target count for multi-person
-  - entity: binary_sensor.fp300_living
-    zones: [sofa, table]
-    count_people: true
-
-ignore_rooms: []                          # HA areas excluded from rooms
-
-levels: [normal, urgent]
-
-rules:
-  - room: bedroom
-    when: after 09:30                     # in_room_after
-    level: urgent
-  - room: bathroom
-    when: longer than 60m                 # dwell_gt
-    level: urgent
-  - room: living
-    when: still for longer than 120m      # present_still_gt
-    level: urgent
-    persistent: true                      # keeps firing while multi-person
-
-multi_person:
-  confirm: 5m                             # two people confirmed after 5m
-  back_to_single: 10m                     # back to single after 10m alone
-  alarm_after: 30m                        # optional: alarm on duration
-  alarm_between: ["22:00", "07:00"]       # optional night window
-
-notifiers: []                             # platform definitions (deploy time)
-
-notify:
-  recipients:
-    - { name: Alice, via: telegram }
-    - { name: Bob,   via: telegram }
-```
+The canonical, fully commented example is `config.example.yaml` — generic
+placeholders for a fresh install. Every field is documented in the reference
+below.
 
 ### Configuration reference
 
 - `sensors` — list of `{ entity, zones, count_people }`:
   - `entity` (required): HA entity id of the binary sensor. Its room is the
     HA area the sensor is assigned to; the config does not declare it.
-  - `zones` (optional): FP300 zone names the sensor covers.
+  - `zones` (optional): device zone names the sensor covers (for presence
+  sensors with zone support).
   - `count_people` (optional, default false): use the sensor's target
     people count for multi-person detection.
 - `ignore_rooms` — list of HA area ids excluded from rooms; the remaining
@@ -181,6 +167,20 @@ reach `http://<laptop>:8300` (or whatever port you mapped).
 
 Adding sensors, editing rules, adding notifiers, and restoring from backup:
 `docs/operations.md`.
+
+## Documentation
+
+- `AGENTS.md` — workflow summary for coding agents (start here).
+- `docs/dev-loop.md` — the local development loop: standalone page, dev
+  resources for the real HA dashboard, live reload.
+- `docs/dashboard.md` and `docs/dashboard.example.yaml` — the Lovelace
+  dashboard and the visual config editor.
+- `docs/operations.md` — adding sensors, editing rules, notifiers, backups,
+  and the config-compatibility rules every update must respect.
+- `docs/handover-dev-environment.md`, `docs/handover-implementation.md` —
+  environment and implementation handover notes.
+- `docs/superpowers/specs/` and `docs/superpowers/plans/` — the original
+  design spec and implementation plans (historical).
 
 ## Tests
 
