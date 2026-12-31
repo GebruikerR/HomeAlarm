@@ -78,6 +78,8 @@ const STYLE = `
   color: #6a4d00; border-radius: 6px; padding: 8px 10px; margin-bottom: 8px;
   font-weight: 600; }
 .nowline { font-size: 14px; font-weight: 600; padding: 6px 2px; }
+.hint { color: var(--secondary-text-color, #616161); font-size: 13px;
+  padding: 4px 2px; }
 .layout { display: grid; grid-template-columns: 1fr; gap: 12px; }
 .room-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
   gap: 8px; }
@@ -416,6 +418,10 @@ class HomealarmCard extends HTMLElement {
       card.appendChild(banner);
     }
     card.appendChild(this._renderNowLine());
+    if ((this._configData.sensors || []).length === 0) {
+      card.appendChild(this._el("div", "hint",
+        "No sensors configured yet — open Settings to add them."));
+    }
     const layout = this._el("div", "layout");
     layout.appendChild(this._renderGridPane());
     layout.appendChild(this._renderTimelinePane());

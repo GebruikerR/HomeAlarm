@@ -285,3 +285,29 @@ test("test_post_sends_bearer_token", async () => {
   assert.equal(seenInit.headers.Authorization, "Bearer tok123");
   globalThis.fetch = realFetch;
 });
+test("test_empty_config_renders_hint", () => {
+  const configData = {
+    rooms: { bedroom: { name: "Bedroom" } },
+    sensors: [],
+    rules: [],
+    levels: ["normal", "urgent"],
+    sensor_room: {},
+  };
+  const state = {
+    current_room: null,
+    since: null,
+    room_last_seen: {},
+    occupied_rooms: [],
+    target_counts: {},
+    multi_person: false,
+    paused: false,
+    alarms: [],
+    config_version: 1,
+  };
+  const el = makeCard(configData, state);
+  el._render();
+  const hint = descendants(el.shadowRoot)
+    .find((e) => e.className === "hint");
+  assert.ok(hint, "empty-state hint renders under the now-line");
+  assert.ok(hint.textContent.includes("No sensors configured yet"));
+});

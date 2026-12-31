@@ -7,6 +7,9 @@ room-by-room presence state machine, evaluates per-room rules, pauses
 non-persistent rules while multiple people are home, notifies caregivers,
 and serves a JSON + authenticated write API that the card consumes.
 
+The add-on's sidebar page has Dashboard and Settings tabs; on first boot
+with an empty config the daemon adopts discovered presence sensors so the dashboard shows real data.
+
 See `docs/superpowers/specs/2026-12-29-homealarm-design.md` (spec) and
 `docs/superpowers/plans/2026-12-29-homealarm.md` (plan).
 
