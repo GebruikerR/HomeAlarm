@@ -10,10 +10,11 @@ from datetime import datetime, timedelta
 
 from homealarm.__main__ import (
     DISCOVERY_INTERVAL, AlarmDaemon, _dispatch, _seed_default_config,
+    adopt_sensors_at_startup,
 )
 from homealarm.api import serve
 from homealarm.config import (
-    Config, MultiPersonConfig, Room, Sensor, load_config,
+    Config, MultiPersonConfig, Room, Sensor, config_from_dict, load_config,
 )
 from homealarm.discovery import Area, Discovery
 from homealarm.ha import FakeHA
@@ -461,3 +462,23 @@ def test_seed_default_config_writes_valid_config(tmp_path):
     # would rewrite it, so the first card edit does not churn the file
     assert dump_config(config) == yaml.safe_load(
         path.read_text(encoding="utf-8"))
+
+def test_adopt_at_startup_writes_config_when_empty(tmp_path, monkeypatch):
+    monkeypatch.setattr("homealarm.__main__.discover", lambda base, token: Discovery(
+        rooms={"kitchen": Area("kitchen", "Keuken")},
+        sensor_area={"binary_sensor.presencekitchen": "kitchen"}))
+    path = tmp_path / "homealarm.yaml"
+    config = config_from_dict({"levels": ["normal"]})
+    out = adopt_sensors_at_startup(path, config, "http://ha", "tok")
+    assert [s.entity_id for s in out.sensors] == ["binary_sensor.presencekitchen"]
+    assert "binary_sensor.presencekitchen" in path.read_text(encoding="utf-8")
+
+
+def test_adopt_at_startup_leaves_existing_config_alone(tmp_path, monkeypatch):
+    monkeypatch.setattr("homealarm.__main__.discover",
+                        lambda base, token: (_ for _ in ()).throw(AssertionError))
+    path = tmp_path / "homealarm.yaml"
+    config = config_from_dict({"levels": ["normal"],
+                               "sensors": [{"entity": "binary_sensor.a_presence"}]})
+    out = adopt_sensors_at_startup(path, config, "http://ha", "tok")
+    assert out is config and not path.exists()

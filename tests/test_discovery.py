@@ -14,8 +14,10 @@ import socketserver
 import struct
 import threading
 
-from homealarm.config import Config, Room, Sensor
-from homealarm.discovery import Area, Discovery, discover, resolve_rooms
+from homealarm.config import Config, Room, Sensor, config_from_dict
+from homealarm.discovery import (
+    Area, Discovery, adopt_presence_sensors, discover, resolve_rooms,
+)
 
 WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
@@ -195,6 +197,33 @@ def test_resolve_rooms_sensor_in_ignored_area_gets_no_room():
     rooms, sensor_room = resolve_rooms(config, disc)
     assert rooms == {}
     assert sensor_room == {}
+
+
+def test_adopt_picks_only_discovered_presence_binary_sensors():
+    discovery = Discovery(
+        rooms={"kitchen": Area("kitchen", "Keuken"),
+               "garage": Area("garage", "Garage")},
+        sensor_area={"binary_sensor.presencekitchen": "kitchen",
+                     "binary_sensor.garage_motion": "garage",
+                     "sensor.kitchen_temp": "kitchen"},
+    )
+    config = config_from_dict({"levels": ["normal"]})
+    adopted = adopt_presence_sensors(config, discovery)
+    assert [s.entity_id for s in adopted.sensors] == ["binary_sensor.presencekitchen"]
+    assert config.sensors == []  # original untouched
+
+
+def test_adopt_skips_ignored_areas_and_returns_none_when_nothing():
+    discovery = Discovery(
+        rooms={"kitchen": Area("kitchen", "Keuken")},
+        sensor_area={"binary_sensor.presencekitchen": "kitchen",
+                     "binary_sensor.presencegarage": "garage"},
+    )
+    config = config_from_dict({"levels": ["normal"], "ignore_rooms": ["garage"]})
+    assert adopt_presence_sensors(config, discovery) is not None
+    config2 = config_from_dict({"levels": ["normal"],
+                                "ignore_rooms": ["kitchen"]})
+    assert adopt_presence_sensors(config2, discovery) is None
 
 
 def test_resolve_rooms_area_without_sensors_still_appears():

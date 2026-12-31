@@ -49,7 +49,9 @@ from homealarm.api import ApiServer, serve
 from homealarm.config import (
     Config, Room, config_from_dict, dump_config, load_config,
 )
-from homealarm.discovery import Discovery, discover, resolve_rooms
+from homealarm.discovery import (
+    Discovery, adopt_presence_sensors, discover, resolve_rooms,
+)
 from homealarm.ha import DEFAULT_HA_CANDIDATES, HAClient, resolve_base_url
 from homealarm.multiperson import MultiPersonDetector
 from homealarm.notify import Notifier, build_notifiers
@@ -355,6 +357,33 @@ def _seed_default_config(config_path: Path) -> None:
     log.info("no config at %s; wrote a default config", config_path)
 
 
+def adopt_sensors_at_startup(config_path: Path, config: Config,
+                             ha_base: str, ha_token: str) -> Config:
+    """Adopt discovered presence sensors when the config has none.
+
+    First boot with an empty config would otherwise show every room tile as
+    "no sensor"; here discovery fills the sensors and the new config is
+    written to `config_path`. Returns the config unchanged when sensors are
+    already configured or discovery finds nothing to adopt or fails.
+    """
+    if config.sensors:
+        return config
+    try:
+        discovery = discover(ha_base, ha_token)
+    except Exception:
+        log.warning("first-boot discovery failed; starting without sensors",
+                    exc_info=True)
+        return config
+    adopted = adopt_presence_sensors(config, discovery)
+    if adopted is None:
+        return config
+    config_path.parent.mkdir(parents=True, exist_ok=True)
+    config_path.write_text(
+        yaml.safe_dump(dump_config(adopted), sort_keys=False), encoding="utf-8")
+    log.info("adopted %d presence sensors from discovery", len(adopted.sensors))
+    return adopted
+
+
 def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(name)s %(message)s"
@@ -377,6 +406,7 @@ def main(argv: list[str] | None = None) -> int:
         log.warning("no HA base URL answered; falling back to %s", ha_base)
     else:
         log.info("HA base URL resolved to %s", ha_base)
+    config = adopt_sensors_at_startup(config_path, config, ha_base, ha_token)
     ha = HAClient(ha_base, ha_token)
     store = Store(
         Path(args.db) if args.db else config_path.parent / "homealarm.db"

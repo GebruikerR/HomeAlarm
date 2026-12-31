@@ -9,17 +9,21 @@ into the rooms dict and the sensor->room map.
 from __future__ import annotations
 
 import base64
+import dataclasses
 import json
 import os
+import re
 import socket
 import struct
 from dataclasses import dataclass
 from urllib.parse import urlsplit
 
-from homealarm.config import Config, Room
+from homealarm.config import Config, Room, Sensor
 
 _WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 _TIMEOUT_SECONDS = 10.0
+# Adoption heuristic: entity ids whose name contains "presence".
+_PRESENCE = re.compile(r"presence", re.IGNORECASE)
 
 
 @dataclass
@@ -66,6 +70,31 @@ def discover(ha_base: str, token: str) -> Discovery:
         if area_id:
             sensor_area[e["entity_id"]] = area_id
     return Discovery(rooms=rooms, sensor_area=sensor_area)
+
+
+def adopt_presence_sensors(config: Config,
+                           discovery: Discovery) -> Config | None:
+    """Append discovered presence sensors to the config; None if none fit.
+
+    First-boot adoption for an empty config: a candidate is a
+    `binary_sensor.` entity whose id contains "presence", whose area is
+    discovered, and whose area is neither ignored nor already covered by a
+    configured sensor. The original config is never mutated.
+    """
+    ignored = set(config.ignore_rooms)
+    existing = {s.entity_id for s in config.sensors}
+    adopted = [
+        Sensor(entity_id=entity)
+        for entity in sorted(discovery.sensor_area)
+        if entity.startswith("binary_sensor.")
+        and _PRESENCE.search(entity)
+        and discovery.sensor_area[entity] in discovery.rooms
+        and discovery.sensor_area[entity] not in ignored
+        and entity not in existing
+    ]
+    if not adopted:
+        return None
+    return dataclasses.replace(config, sensors=config.sensors + adopted)
 
 
 def resolve_rooms(config: Config,
