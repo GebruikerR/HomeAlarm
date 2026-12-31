@@ -561,8 +561,9 @@ class HomealarmCard extends HTMLElement {
     const historyTitle = this._el("div", "section-title", "Today in this room");
     historyTitle.style.marginTop = "10px";
     panel.appendChild(historyTitle);
-    // The API returns the day ascending; show newest first (activity pane).
-    const segments = this._roomSegments(room).reverse();
+    // The API returns the day ascending; show only the 5 most recent
+    // visits, newest first (activity pane).
+    const segments = this._roomSegments(room).slice(-5).reverse();
     const history = this._el("div", "room-history");
     if (!segments.length) {
       history.appendChild(this._el("div", "state-line", "No movement recorded today."));

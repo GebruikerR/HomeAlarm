@@ -308,6 +308,39 @@ test("test_room_panel_history_newest_first", () => {
   assert.deepEqual(histories[0].children.map((c) => c.textContent), rows);
 });
 
+test("test_room_panel_history_shows_only_five_most_recent", () => {
+  // A day with many visits must not flood the panel: only the 5 most
+  // recent segments render, newest first.
+  const configData = {
+    rooms: { bedroom: { name: "Bedroom" } },
+    sensors: [], rules: [], levels: ["normal"], sensor_room: {},
+  };
+  const state = {
+    current_room: null, since: null, room_last_seen: {},
+    occupied_rooms: [], target_counts: {}, multi_person: false,
+    paused: false, alarms: [], config_version: 1,
+  };
+  const el = makeCard(configData, state);
+  el._timeline = [];
+  for (let h = 8; h <= 14; h += 1) {
+    const hh = String(h).padStart(2, "0");
+    el._timeline.push(
+      { ts: `2026-12-29T${hh}:00:00`, room: "bedroom", zone: null, kind: "enter" },
+      { ts: `2026-12-29T${hh}:10:00`, room: "bedroom", zone: null, kind: "leave" });
+  }
+  el._expandedRoom = "bedroom";
+  el._render();
+  const rows = descendants(el.shadowRoot)
+    .filter((e) => e.className === "state-line"
+      && / – .* · /.test(e.textContent))
+    .map((e) => e.textContent);
+  assert.equal(rows.length, 5);
+  assert.ok(rows[0].includes("14:00"), "newest visit first, got: " + rows[0]);
+  assert.ok(rows[4].includes("10:00"), "fifth-newest last, got: " + rows[4]);
+  assert.ok(!rows.some((r) => r.includes("08:00") || r.includes("09:00")),
+    "older visits are dropped");
+});
+
 test("test_room_history_list_is_capped_and_scrollable", async () => {
   // Many visits a day must not stretch the room panel unboundedly: the
   // history list gets the same capped, scrollable treatment as .timeline.
