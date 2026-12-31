@@ -678,7 +678,8 @@ class HomealarmCard extends HTMLElement {
       pane.appendChild(filters);
     }
     const timeline = this._el("div", "timeline");
-    const visible = filterEvents(this._timeline, this._filters);
+    // The API returns the day ascending; show newest first.
+    const visible = filterEvents(this._timeline, this._filters).reverse();
     if (!visible.length) {
       timeline.appendChild(this._el("div", "tl-row", "No activity for these filters."));
     }
@@ -687,7 +688,8 @@ class HomealarmCard extends HTMLElement {
     }
     pane.appendChild(timeline);
 
-    const alarms = this._timeline.filter((e) => e.kind === "alarm");
+    const alarms = this._timeline
+      .filter((e) => e.kind === "alarm").reverse();
     if (alarms.length) {
       const history = this._el("div", "history");
       history.appendChild(this._el("h3", null, "Alarm history"));
