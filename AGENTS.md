@@ -3,8 +3,9 @@
 Config-driven presence tracking for an elderly person: a Python daemon
 (`homealarm/`) that reads binary-sensor presence from Home Assistant, keeps
 a room state machine, evaluates rules, notifies caregivers and serves a JSON
-API; a vanilla-JS Lovelace card (`card/`, no build step); an HA add-on
-wrapper (`addon/`).
+API; a vanilla-JS Lovelace card (`card/`, no build step); an HA add-on at
+the repo root (manifest `config.yaml`, entrypoint `run.sh`, `Dockerfile`,
+`repository.json`).
 
 ## Work via issues and pull requests
 
@@ -84,8 +85,9 @@ at the local daemon) and live reload with `livereload`, see
 - The production add-on is **ingress-only**: its API is not reachable from
   the dev machine. The dev daemon talks to HA directly using `.env`.
 - The API implements GET/POST only — `curl -I` (HEAD) returns 501; use GET.
-- `config.dev.yaml` and `homealarm.db` (created next to the config) are
-  local artifacts; never commit them or real entity ids from them.
+- `config.dev.yaml`, `homealarm.yaml` and `homealarm.db` (created next to
+  the config) are local artifacts; never commit them or real entity ids
+  from them.
 - The add-on's `run.sh` copies `card/*.js` into HA's `www` at container
   start — the add-on never reads the repo's card files at runtime.
 
