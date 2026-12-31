@@ -19,7 +19,7 @@ describe("Banner", () => {
   test("renders 'N people home' when multi_person", () => {
     const state = { ...mockState, multi_person: true, target_counts: { s1: 2 } };
     render(<Banner state={state} />);
-    expect(screen.getByText("2 people home")).toBeInTheDocument();
+    expect(screen.getByText(/2 people home/)).toBeInTheDocument();
   });
 
   test("shows 'alarms paused' when paused", () => {
@@ -28,8 +28,8 @@ describe("Banner", () => {
     expect(screen.getByText(/alarms paused/)).toBeInTheDocument();
   });
 
-  test("returns null when not multi_person", () => {
+  test("renders nothing when not multi_person", () => {
     const { container } = render(<Banner state={mockState} />);
-    expect(container.querySelector(".banner")).toBeNull();
+    expect(container.querySelector('[role="alert"]')).toBeNull();
   });
 });

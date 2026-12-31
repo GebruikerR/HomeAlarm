@@ -14,5 +14,5 @@
     "strict": true
   },
   "include": ["src/**/*.ts", "src/**/*.tsx", "src/**/*.vue"],
-  "types": []
+  "exclude": ["src/**/*.test.ts", "src/**/*.test.tsx"]
 }

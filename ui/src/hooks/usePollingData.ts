@@ -8,6 +8,7 @@ export interface PollingData {
   config: ConfigPayload | null;
   configVersion: number;
   error: string | null;
+  setError: (msg: string | null) => void;
   refresh: () => void;
 }
 
@@ -48,6 +49,7 @@ export function usePollingData(intervalMs: number = 10_000): PollingData {
     config,
     configVersion,
     error,
+    setError,
     refresh: fetchData,
   };
 }

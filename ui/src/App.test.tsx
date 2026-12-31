@@ -7,8 +7,8 @@ describe("App", () => {
     render(<App />);
 
     // Both tabs should exist
-    expect(screen.getByRole("button", { name: "Dashboard" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Dashboard" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Settings" })).toBeInTheDocument();
 
     // Dashboard pane should be visible by default
     const dashboardPane = document.getElementById("pane-dashboard");
