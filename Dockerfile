@@ -3,6 +3,9 @@ FROM node:24 AS ui-builder
 WORKDIR /app/ui
 COPY ui/package.json ui/package-lock.json* ./
 RUN npm ci
+# index.html imports ../card/config-editor.js (legacy settings editor),
+# so the builder needs the card sources next to ui/.
+COPY card/ /app/card/
 COPY ui/ ./
 RUN npm run build
 
