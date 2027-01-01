@@ -164,6 +164,30 @@ export function Settings() {
               </Button>
             </div>
           ))}
+          {form.ignoreRooms
+            .filter((id) => !form.rooms.some((r) => r.id === id))
+            .map((id) => (
+              <div key={id} className="flex items-center gap-2">
+                <span className="w-40 truncate text-muted-foreground">
+                  {id}
+                </span>
+                <Input value={id} readOnly className="w-48" />
+                <label className="flex items-center gap-1.5">
+                  <Checkbox
+                    checked
+                    onCheckedChange={() =>
+                      patch({
+                        ignoreRooms: form.ignoreRooms.filter((r) => r !== id),
+                      })
+                    }
+                  />
+                  ignore
+                </label>
+                <span className="text-xs text-muted-foreground">
+                  ignored room
+                </span>
+              </div>
+            ))}
           <Separator />
           {form.sensors.map((sensor, i) => {
             const entityOptions = entities.includes(sensor.entity) || !sensor.entity
