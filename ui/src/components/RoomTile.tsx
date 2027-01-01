@@ -1,6 +1,7 @@
 import { cn } from "cn";
 import { formatDuration, formatSince } from "../format";
 import {
+  activeTempAlarms,
   activeZone,
   highestSeverity,
   levelRing,

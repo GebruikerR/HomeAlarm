@@ -2,7 +2,14 @@ import { useEffect, useState } from "react";
 
 import { fetchConfig, postConfig, postRules } from "../api";
 import { formatDuration, formatSince } from "../format";
-import { roomList, roomName } from "../lib/helpers";
+import {
+  activeTempAlarms,
+  fmtAvg,
+  levelText,
+  roomList,
+  roomName,
+} from "../lib/helpers";
+import { cn } from "cn";
 import { usePollingData } from "../hooks/usePollingData";
 import type { ConfigPayload } from "../types";
 import Banner from "./Banner";
@@ -16,8 +23,6 @@ function errMsg(e: unknown): string {
   const err = e as { status?: number; body?: { error?: string } };
   return err.body?.error || `write failed (${err.status})`;
 }
-
-import { fmtAvg } from "../lib/helpers";
 
 export function Dashboard() {
   const { state, timeline, config, error, setError, refresh } = usePollingData();
@@ -72,11 +77,9 @@ export function Dashboard() {
   const avgTemperature = state.avg_temperature;
   const avgHumidity = state.avg_humidity;
 
-  const formattedTemp = fmtAvg(avgTemperature, "°C");
+  const formattedTemp = fmtAvg(avgTemperature, "°");
   const formattedHumidity = fmtAvg(avgHumidity, "%");
-
-  // Compute active temp alarm rooms
-  const activeTempAlarmRooms = new Set(activeTempAlarms(state.alarms).map(a => a.room));
+  const tempAlarms = activeTempAlarms(state.alarms);
 
   const rooms = roomList(cfg).map((id) => ({ id, name: roomName(cfg, id) }));
 
@@ -135,7 +138,7 @@ export function Dashboard() {
         ) : (
           "No one home"
         )}
-      )}
+      </div>
 
       {/* Muted averages line */}
       {(formattedTemp?.trim() || formattedHumidity?.trim()) && (
@@ -144,11 +147,16 @@ export function Dashboard() {
         </div>
       )}
 
-      {/* High temp chip - subtle as per plan */}
-      {activeTempAlarmRooms.size > 0 && (
-        <div className="mb-3 flex items-center gap-1 text-sm text-muted-foreground">
-          <div className="w-2 h-2 rounded-full bg-red-500" />
-          high temp: {activeTempAlarmRooms.size} rooms
+      {/* High temp chip - subtle, next to the existing status line */}
+      {tempAlarms.length > 0 && (
+        <div className="mb-3 flex items-center gap-2 text-xs text-muted-foreground">
+          <span
+            className={cn(
+              "h-2 w-2 shrink-0 rounded-full bg-current",
+              levelText(tempAlarms[0].level)
+            )}
+          />
+          high temp: {[...new Set(tempAlarms.map((a) => roomName(cfg, a.room)))].join(", ")}
         </div>
       )}
 

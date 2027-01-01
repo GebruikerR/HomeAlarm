@@ -25,7 +25,6 @@ describe("RoomTile", () => {
     paused: false,
     alarms: [],
     config_version: 1,
-    // Add environment fields per Task 2
     environment: {
       bedroom: { temperature: 23.5, humidity: 45.0, lux: 142 }
     },
@@ -86,14 +85,15 @@ describe("RoomTile", () => {
       cleared_ts: null,
     }];
     const { getByText } = render(<RoomTile
-      room="bedroom"032      config={mockConfig}
+      room="bedroom"
+      config={mockConfig}
       state={stateWithAlarm}
       events={mockEvents}
       now={new Date()}
       expanded={false}
       onToggle={() => {}}
     />);
-    expect(getByText(/29°/)).toBeInTheDocument();
+    expect(getByText(/28°/)).toBeInTheDocument();
   });
 
   test("does not render temp badge when alarm cleared", () => {

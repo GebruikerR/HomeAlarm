@@ -3,17 +3,17 @@ import { parseWhen, whenString, configToForm, formToConfig, validateForm } from 
 describe("rules helpers", () => {
   test("parseWhen parses after HH:MM", () => {
     const result = parseWhen("after 09:30");
-    expect(result).toEqual({ condition: "in_room_after", time: "09:30", minutes: null });
+    expect(result).toEqual({ condition: "in_room_after", time: "09:30", minutes: null, degrees: null });
   });
 
   test("parseWhen parses longer than Xm", () => {
     const result = parseWhen("longer than 60m");
-    expect(result).toEqual({ condition: "dwell_gt", time: null, minutes: 60 });
+    expect(result).toEqual({ condition: "dwell_gt", time: null, minutes: 60, degrees: null });
   });
 
   test("parseWhen parses still for longer than Xm", () => {
     const result = parseWhen("still for longer than 120m");
-    expect(result).toEqual({ condition: "present_still_gt", time: null, minutes: 120 });
+    expect(result).toEqual({ condition: "present_still_gt", time: null, minutes: 120, degrees: null });
   });
 
   test("whenString creates correct string for in_room_after", () => {

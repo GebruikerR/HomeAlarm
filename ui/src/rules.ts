@@ -21,19 +21,15 @@ export interface ParsedWhen {
   condition: "in_room_after" | "dwell_gt" | "present_still_gt" | "temp_gt";
   time: string | null;
   minutes: number | null;
-  // Added for temp_gt rules
   degrees: number | null;
-}
-  condition: "in_room_after" | "dwell_gt" | "present_still_gt";
-  time: string | null;
-  minutes: number | null;
 }
 
 export interface RuleForm {
   room: string;
-  condition: "in_room_after" | "dwell_gt" | "present_still_gt";
+  condition: "in_room_after" | "dwell_gt" | "present_still_gt" | "temp_gt";
   time: string | null;
   minutes: number | null;
+  degrees: number | null;
   level: string;
   persistent: boolean;
   enabled: boolean;
@@ -71,23 +67,15 @@ export function parseWhen(when: string | null | undefined): ParsedWhen | null {
       condition: "in_room_after",
       time: when.match(WHEN_AFTER)![1],
       minutes: null,
+      degrees: null,
     };
   }
-  // Handle hotter than rules
   if (typeof when === "string" && when.match(WHEN_HOTTER)) {
-    const match = when.match(WHEN_HOTTER)!;
-    const degrees = Number(match[1]);
     return {
       condition: "temp_gt",
       time: null,
       minutes: null,
-      degrees,
-    };
-  }
-    return {
-      condition: "in_room_after",
-      time: when.match(WHEN_AFTER)![1],
-      minutes: null,
+      degrees: Number(when.match(WHEN_HOTTER)![1]),
     };
   }
   if (typeof when === "string" && when.match(WHEN_LONGER)) {
@@ -95,6 +83,7 @@ export function parseWhen(when: string | null | undefined): ParsedWhen | null {
       condition: "dwell_gt",
       time: null,
       minutes: Number(when.match(WHEN_LONGER)![1]),
+      degrees: null,
     };
   }
   if (typeof when === "string" && when.match(WHEN_STILL)) {
@@ -102,6 +91,7 @@ export function parseWhen(when: string | null | undefined): ParsedWhen | null {
       condition: "present_still_gt",
       time: null,
       minutes: Number(when.match(WHEN_STILL)![1]),
+      degrees: null,
     };
   }
   return null;
@@ -112,17 +102,10 @@ export function whenString(
   condition: string,
   time: string | null,
   minutes: number | null,
-  // Additional parameter for temp_gt degrees
   degrees: number | null = null
 ): string {
-  condition: string,
-  time: string | null,
-  minutes: number | null
-): string {
   if (condition === "in_room_after") return `after ${time}`;
-  // Handle temp_gt condition for whenString
   if (condition === "temp_gt") {
-    // degrees is the third parameter when called from whenString for temp_gt
     return `hotter than ${degrees ?? ""}°`;
   }
   if (condition === "present_still_gt") {
@@ -203,15 +186,17 @@ export function configToForm(config: RawConfig | null | undefined): ConfigForm {
   const levels = (raw.levels || []).slice();
   const rules = (raw.rules || []).map((r) => {
     const parsed = parseWhen(r.when) || {
-      condition: "dwell_gt",
+      condition: "dwell_gt" as const,
       time: null,
       minutes: 30,
+      degrees: null,
     };
     return {
       room: r.room,
       condition: parsed.condition,
       time: parsed.time,
       minutes: parsed.minutes,
+      degrees: parsed.degrees,
       level: r.level,
       persistent: Boolean(r.persistent),
       enabled: r.enabled !== false,
@@ -239,16 +224,6 @@ export function configToForm(config: RawConfig | null | undefined): ConfigForm {
     multiperson,
     recipients,
   };
-}
-
-export interface RuleForm {
-  room: string;
-  condition: "in_room_after" | "dwell_gt" | "present_still_gt";
-  time: string | null;
-  minutes: number | null;
-  level: string;
-  persistent: boolean;
-  enabled: boolean;
 }
 
 export interface FormErrors {
@@ -289,6 +264,11 @@ export function validateForm(form: ConfigForm): FormErrors {
     if (r.condition === "dwell_gt" || r.condition === "present_still_gt") {
       if (!r.minutes || r.minutes <= 0) {
         ruleErrors[`rules.${r.room}.minutes`] = "Invalid minutes value";
+      }
+    }
+    if (r.condition === "temp_gt") {
+      if (r.degrees == null || r.degrees <= 0) {
+        ruleErrors[`rules.${r.room}.degrees`] = "Invalid temperature value";
       }
     }
     if (!form.levels.includes(r.level)) {
@@ -332,7 +312,7 @@ export function formToConfig(form: ConfigForm): RawConfig {
     levels: form.levels,
     rules: form.rules.map((r) => ({
       room: r.room,
-      when: whenString(r.condition, r.time, r.minutes),
+      when: whenString(r.condition, r.time, r.minutes, r.degrees),
       level: r.level,
       persistent: r.persistent,
       enabled: r.enabled,
