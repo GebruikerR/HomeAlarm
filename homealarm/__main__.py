@@ -173,7 +173,19 @@ class AlarmDaemon:
             )
             for sensor in self.config.sensors
         }
-        env = derive_environment(raw, self.sensor_room)
+        # Climate readings map through the area registry (any entity with an
+        # area in a non-ignored room), not just the configured presence
+        # sensors — temperature/humidity/lux sensors are not presence sensors.
+        area_map = (
+            {
+                entity_id: area_id
+                for entity_id, area_id in self._discovery.sensor_area.items()
+                if area_id in self.rooms
+            }
+            if self._discovery is not None
+            else {}
+        )
+        env = derive_environment(raw, area_map)
         snapshot = self.tracker.update(states, now, environment=env)
         multi_person = self.detector.update(snapshot, now)
         trips = self.engine.evaluate(snapshot, now)
