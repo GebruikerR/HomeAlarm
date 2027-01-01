@@ -41,6 +41,8 @@ const CONFIG = {
       alarm_after: null,
     },
     notify: { recipients: [] },
+    ignore_rooms: ["home"],
+    notifiers: [{ platform: "telegram" }],
   },
 };
 
@@ -79,6 +81,12 @@ describe("Settings", () => {
     expect(
       (config as { rules: Array<{ when: string }> }).rules[0].when
     ).toBe("hotter than 29°");
+    const posted = config as {
+      ignore_rooms: string[];
+      notifiers: Array<{ platform: string }>;
+    };
+    expect(posted.ignore_rooms).toEqual(["home"]);
+    expect(posted.notifiers).toEqual([{ platform: "telegram" }]);
   });
 
   test("blocks save when the form is invalid", async () => {

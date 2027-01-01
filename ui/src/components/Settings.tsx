@@ -137,6 +137,20 @@ export function Settings() {
                   patch({ rooms });
                 }}
               />
+              <label className="flex items-center gap-1.5">
+                <Checkbox
+                  checked={form.ignoreRooms.includes(room.id)}
+                  onCheckedChange={(checked) =>
+                    patch({
+                      ignoreRooms:
+                        checked === true
+                          ? [...form.ignoreRooms, room.id]
+                          : form.ignoreRooms.filter((r) => r !== room.id),
+                    })
+                  }
+                />
+                ignore
+              </label>
               <Button
                 variant="ghost"
                 size="sm"

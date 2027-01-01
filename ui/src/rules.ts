@@ -52,6 +52,8 @@ export interface ConfigForm {
     alarmBetween: string[] | null;
   };
   recipients: { name: string; via: string }[];
+  ignoreRooms: string[];
+  notifiers: Array<Record<string, unknown>>;
 }
 
 // parseMinutes parses "5m" into 5, or returns null for invalid input
@@ -150,6 +152,8 @@ export interface RawConfig {
   notify?: {
     recipients?: Array<{ name: string; via: string }>;
   };
+  ignore_rooms?: string[];
+  notifiers?: Array<Record<string, unknown>>;
 }
 
 export interface ConfigForm {
@@ -169,6 +173,8 @@ export interface ConfigForm {
     alarmBetween: string[] | null;
   };
   recipients: { name: string; via: string }[];
+  ignoreRooms: string[];
+  notifiers: Array<Record<string, unknown>>;
 }
 
 export function configToForm(config: RawConfig | null | undefined): ConfigForm {
@@ -223,6 +229,9 @@ export function configToForm(config: RawConfig | null | undefined): ConfigForm {
     rules,
     multiperson,
     recipients,
+    ignoreRooms: (raw.ignore_rooms || []).slice(),
+    // Notifiers are preserved as-is; the editor does not model them yet.
+    notifiers: (raw.notifiers || []).map((n) => ({ ...n })),
   };
 }
 
@@ -328,5 +337,7 @@ export function formToConfig(form: ConfigForm): RawConfig {
     notify: {
       recipients: form.recipients,
     },
+    ignore_rooms: form.ignoreRooms,
+    notifiers: form.notifiers,
   };
 }
