@@ -1,4 +1,6 @@
 const WHEN_AFTER = /^after (\d{2}:\d{2})$/;
+// New regex for hotter than rules
+const WHEN_HOTTER = /^hotter than (\d+(?:\.\d+)?)°?$/;
 const WHEN_LONGER = /^longer than (\d+)m$/;
 const WHEN_STILL = /^still for longer than (\d+)m$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -16,6 +18,12 @@ export const PLATFORMS = [
 export type Platform = (typeof PLATFORMS)[number];
 
 export interface ParsedWhen {
+  condition: "in_room_after" | "dwell_gt" | "present_still_gt" | "temp_gt";
+  time: string | null;
+  minutes: number | null;
+  // Added for temp_gt rules
+  degrees: number | null;
+}
   condition: "in_room_after" | "dwell_gt" | "present_still_gt";
   time: string | null;
   minutes: number | null;
@@ -65,6 +73,23 @@ export function parseWhen(when: string | null | undefined): ParsedWhen | null {
       minutes: null,
     };
   }
+  // Handle hotter than rules
+  if (typeof when === "string" && when.match(WHEN_HOTTER)) {
+    const match = when.match(WHEN_HOTTER)!;
+    const degrees = Number(match[1]);
+    return {
+      condition: "temp_gt",
+      time: null,
+      minutes: null,
+      degrees,
+    };
+  }
+    return {
+      condition: "in_room_after",
+      time: when.match(WHEN_AFTER)![1],
+      minutes: null,
+    };
+  }
   if (typeof when === "string" && when.match(WHEN_LONGER)) {
     return {
       condition: "dwell_gt",
@@ -86,9 +111,20 @@ export function parseWhen(when: string | null | undefined): ParsedWhen | null {
 export function whenString(
   condition: string,
   time: string | null,
+  minutes: number | null,
+  // Additional parameter for temp_gt degrees
+  degrees: number | null = null
+): string {
+  condition: string,
+  time: string | null,
   minutes: number | null
 ): string {
   if (condition === "in_room_after") return `after ${time}`;
+  // Handle temp_gt condition for whenString
+  if (condition === "temp_gt") {
+    // degrees is the third parameter when called from whenString for temp_gt
+    return `hotter than ${degrees ?? ""}°`;
+  }
   if (condition === "present_still_gt") {
     return `still for longer than ${minutes}m`;
   }

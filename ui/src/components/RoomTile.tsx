@@ -31,6 +31,13 @@ export function RoomTile({ room, config, state, events, now, expanded, onToggle 
   const zones = sensors.flatMap((s) => s.zones || []);
   const active = activeZone(events, room);
 
+  // Check for active temperature alarms for this room
+  const activeTempAlarmsForRoom = activeTempAlarms(state.alarms).filter((a) => a.room === room);
+
+  // Determine lux value from environment state
+  const lux = state.environment?.[room]?.lux ?? null;
+
+
   const status = !sensors.length
     ? "no sensor"
     : isCurrent && state.since
@@ -71,6 +78,27 @@ export function RoomTile({ room, config, state, events, now, expanded, onToggle 
           <span className="text-sm font-medium">{name}</span>
         </div>
         <div className="mt-1 text-xs text-muted-foreground">{status}</div>
+        {/* Lux display - subtle text-xs text-muted-foreground */}
+        {lux !== null && (
+          <div className="mt-1 text-xs text-muted-foreground">
+            {lux} lx
+          </div>
+        )}
+        {/* Active temperature alarm badge - subtle variant */}
+        {activeTempAlarmsForRoom.length > 0 && (
+          <div className="mt-1 flex flex-wrap gap-1">
+            {activeTempAlarmsForRoom.map((alarm) => (
+              <Badge
+                key={alarm.id}
+                variant="outline"
+                className="text-xs text-muted-foreground"
+              >
+                {alarm.rule.replace(/^hotter than (\d+(?:\.\d+)?)°?$/, "$1°")}
+              </Badge>
+            ))}
+          </div>
+        )}
+       
         {zones.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1">
             {zones.map((zone) => (

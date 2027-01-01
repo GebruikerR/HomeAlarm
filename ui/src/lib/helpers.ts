@@ -2,6 +2,29 @@ import { formatDuration } from "../format";
 
 // Alarm level accents map to the semantic level tokens defined in
 // index.css; unknown (custom) levels fall back to neutral tokens.
+
+// Helper to find active temperature alarms (temp_gt rules) that are not cleared
+export function activeTempAlarms(alarms: StatePayload["alarms"]): StatePayload["alarms"] {
+  return alarms.filter((a) => {
+    const parsed = parseWhen(a.rule);
+    // Only consider temp_gt condition and not cleared
+    return parsed?.condition === "temp_gt" && a.cleared_ts === null;
+  });
+}
+
+// Format average temperature/humidity for display
+export function fmtAvg(value: number | null, unit: string): string {
+  if (value === null || isNaN(value)) return "--";
+  // Round to one decimal for temperature, integer for percentage
+  const rounded = Math.round(value * 10) / 10;
+  if (unit === "°C" || unit === "°F") {
+    // Show one decimal place
+    return rounded.toFixed(1);
+  }
+  // For percentage/humidity, show integer
+  return Math.round(value).toString();
+}
+// index.css; unknown (custom) levels fall back to neutral tokens.
 const LEVEL_RING: Record<string, string> = {
   normal: "ring-level-normal",
   urgent: "ring-level-urgent",

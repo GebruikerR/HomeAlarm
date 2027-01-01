@@ -17,6 +17,8 @@ function errMsg(e: unknown): string {
   return err.body?.error || `write failed (${err.status})`;
 }
 
+import { fmtAvg } from "../lib/helpers";
+
 export function Dashboard() {
   const { state, timeline, config, error, setError, refresh } = usePollingData();
   const [filters, setFilters] = useState<FiltersState>({
@@ -65,6 +67,17 @@ export function Dashboard() {
 
   const cfg = config.config;
   const events = timeline.events;
+  
+  // Calculate averages and active temp alarm rooms
+  const avgTemperature = state.avg_temperature;
+  const avgHumidity = state.avg_humidity;
+
+  const formattedTemp = fmtAvg(avgTemperature, "°C");
+  const formattedHumidity = fmtAvg(avgHumidity, "%");
+
+  // Compute active temp alarm rooms
+  const activeTempAlarmRooms = new Set(activeTempAlarms(state.alarms).map(a => a.room));
+
   const rooms = roomList(cfg).map((id) => ({ id, name: roomName(cfg, id) }));
 
   const saveRule = (room: string, index: number, fields: Record<string, unknown>) =>
@@ -122,7 +135,23 @@ export function Dashboard() {
         ) : (
           "No one home"
         )}
-      </div>
+      )}
+
+      {/* Muted averages line */}
+      {(formattedTemp?.trim() || formattedHumidity?.trim()) && (
+        <div className="mb-1 text-sm text-muted-foreground">
+          {formattedTemp} · {formattedHumidity}
+        </div>
+      )}
+
+      {/* High temp chip - subtle as per plan */}
+      {activeTempAlarmRooms.size > 0 && (
+        <div className="mb-3 flex items-center gap-1 text-sm text-muted-foreground">
+          <div className="w-2 h-2 rounded-full bg-red-500" />
+          high temp: {activeTempAlarmRooms.size} rooms
+        </div>
+      )}
+
       {!(cfg.sensors || []).length && (
         <div className="mb-3 text-sm text-muted-foreground">
           No sensors configured yet — open Settings to add them.

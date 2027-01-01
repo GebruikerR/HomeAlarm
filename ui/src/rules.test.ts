@@ -64,4 +64,14 @@ describe("rules helpers", () => {
     const errors = validateForm(form);
     expect(errors.rules).toBeDefined();
   });
+
+  // New test for hotter than parsing
+  test("parseWhen parses hotter than 28°", () => {
+    const result = parseWhen("hotter than 28°");
+    expect(result).toEqual({ condition: "temp_gt", time: null, minutes: null, degrees: 28 });
+  });
+
+  test("whenString creates correct string for temp_gt", () => {
+    expect(whenString("temp_gt", null, null, 28.5)).toBe("hotter than 28.5°");
+  });
 });

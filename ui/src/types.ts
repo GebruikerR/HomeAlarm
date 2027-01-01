@@ -10,7 +10,36 @@ export interface TimelineEvent {
   id?: string;
 }
 
+export interface RoomEnv {
+  temperature: number | null;
+  humidity: number | null;
+  lux: number | null;
+}
+
 export interface StatePayload {
+  // Existing fields
+  current_room: string | null;
+  since: string | null;
+  room_last_seen: Record<string, string>;
+  occupied_rooms: string[];
+  target_counts: Record<string, number>;
+  multi_person: boolean;
+  paused: boolean;
+  alarms: Array<{
+    id: string;
+    ts: string;
+    room: string;
+    rule: string;
+    level: string;
+    paused: boolean;
+    cleared_ts: string | null;
+  }>;
+  config_version: number;
+  // New environment fields added by Task 1
+  environment: Record<string, RoomEnv>;
+  avg_temperature: number | null;
+  avg_humidity: number | null;
+}
   current_room: string | null;
   since: string | null;
   room_last_seen: Record<string, string>;
