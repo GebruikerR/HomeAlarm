@@ -56,7 +56,7 @@ from homealarm.ha import DEFAULT_HA_CANDIDATES, HAClient, resolve_base_url
 from homealarm.multiperson import MultiPersonDetector
 from homealarm.notify import Notifier, build_notifiers
 from homealarm.rules import RuleEngine, Trip
-from homealarm.state import PresenceTracker
+from homealarm.state import Environment, PresenceTracker, derive_environment
 from homealarm.store import Store
 
 log = logging.getLogger("homealarm")
@@ -82,7 +82,7 @@ class _OpenAlarm:
 def _trip_key(trip: Trip) -> tuple:
     """Stable fire-once identity for a trip: room plus rule definition."""
     rule = trip.rule
-    return (trip.room, rule.condition, rule.time, rule.minutes)
+    return (trip.room, rule.condition, rule.time, rule.minutes, rule.degrees)
 
 
 def _trip_text(trip: Trip) -> str:
@@ -91,8 +91,10 @@ def _trip_text(trip: Trip) -> str:
         detail = f"in room after {rule.time}"
     elif rule.condition == "dwell_gt":
         detail = f"present longer than {rule.minutes} minutes"
-    else:
+    elif rule.condition == "present_still_gt":
         detail = f"still present longer than {rule.minutes} minutes"
+    else:
+        detail = f"hotter than {rule.degrees:g}°"
     return f"homealarm: {trip.room} {detail} ({trip.level})"
 
 
@@ -160,10 +162,31 @@ class AlarmDaemon:
         if now >= self._next_discovery:
             self._refresh_discovery()
             self._next_discovery = now + timedelta(seconds=DISCOVERY_INTERVAL)
-        states = self.ha.get_states(
-            [sensor.entity_id for sensor in self.config.sensors]
+        raw = self.ha.get_all_states()
+        # presence booleans for the configured sensor ids, derived from the
+        # single full-state fetch instead of a second round trip
+        states = {
+            sensor.entity_id: any(
+                item.get("entity_id") == sensor.entity_id
+                and str(item.get("state")).lower() == "on"
+                for item in raw
+            )
+            for sensor in self.config.sensors
+        }
+        # Climate readings map through the area registry (any entity with an
+        # area in a non-ignored room), not just the configured presence
+        # sensors — temperature/humidity/lux sensors are not presence sensors.
+        area_map = (
+            {
+                entity_id: area_id
+                for entity_id, area_id in self._discovery.sensor_area.items()
+                if area_id in self.rooms
+            }
+            if self._discovery is not None
+            else {}
         )
-        snapshot = self.tracker.update(states, now)
+        env = derive_environment(raw, area_map)
+        snapshot = self.tracker.update(states, now, environment=env)
         multi_person = self.detector.update(snapshot, now)
         trips = self.engine.evaluate(snapshot, now)
         self._record_room_changes(snapshot, ts)
@@ -331,6 +354,10 @@ def _parse_args(argv: list[str] | None) -> argparse.Namespace:
         default=float(os.environ.get("HOMEALARM_POLL_INTERVAL",
                                      DEFAULT_POLL_INTERVAL)),
     )
+    parser.add_argument(
+        "--ui-dir", dest="ui_dir", default=None,
+        help="Path to React app build directory (ui/dist). If omitted, auto-detected from current working directory."
+    )
     return parser.parse_args(argv)
 
 
@@ -434,9 +461,12 @@ def main(argv: list[str] | None = None) -> int:
         args.host, args.port,
         os.environ.get("HOMEALARM_API_TOKEN", DEFAULT_API_TOKEN),
         store, config, tracker,
-        config_path=config_path, ha=ha, card_dir=card_dir,
+        config_path=config_path, ha=ha, card_dir=card_dir, ui_dir=args.ui_dir,
     )
     daemon = AlarmDaemon(config, ha, store, notifiers, api=api)
+    # Re-resolve rooms the instant a POST /config swaps the config so the
+    # editor's post-save refetch (and any reload) sees the new ignore_rooms.
+    daemon.api.on_config_swap = daemon._adopt_config
     log.info("homealarm daemon serving %s:%s with config %s",
              args.host, args.port, config_path)
     daemon.run(args.poll_interval)

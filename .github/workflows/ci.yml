@@ -66,6 +66,44 @@ jobs:
       - name: yamllint
         uses: frenck/action-yamllint@v1.5
 
+  build-ui:
+    name: Build React UI (shadcn)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Install dependencies
+        run: |
+          cd ui && npm ci
+
+      - name: Type check
+        run: |
+          cd ui && npm run typecheck
+
+      - name: Test
+        run: |
+          cd ui && npm test
+
+      - name: Build
+        run: |
+          cd ui && npm run build
+
+      - name: Verify build exists
+        run: |
+          [ -f ui/dist/index.html ]
+
+      - name: Lint (optional)
+        run: |
+          cd ui && npm run lint || true
+
   build:
     name: Build add-on image and smoke test
     runs-on: ubuntu-latest

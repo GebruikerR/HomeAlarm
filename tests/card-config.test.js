@@ -296,18 +296,24 @@ test("test_save_409_refetch_and_retry_once", async () => {
   el._errors = [];
   el._render = () => {};
   const calls = [];
-  const fresh = structuredClone(CONFIG);
-  fresh.rooms.garage = { name: "Garage" };
+  const garageOnly = structuredClone(CONFIG);
+  garageOnly.rooms.garage = { name: "Garage" };
+  const applied = structuredClone(CONFIG);
+  applied.rooms.garage = { name: "Garage" };
+  applied.rooms.kitchen = { name: "Kitchen" };
   globalThis.fetch = async (url, init) => {
     calls.push({ url, method: init ? init.method : "GET" });
+    const posts = calls.filter((c) => c.method === "POST").length;
     if (init && init.method === "POST") {
-      if (calls.filter((c) => c.method === "POST").length === 1) {
+      if (posts === 1) {
         return { status: 409, json: async () => ({ error: "stale" }) };
       }
       return { status: 200, json: async () => ({ config_version: 3 }) };
     }
+    // The 409 refetch sees the un-applied state; after the successful write
+    // the daemon serves the re-resolved config including the new room.
     return { status: 200, json: async () => ({
-      config_version: 2, config: fresh }) };
+      config_version: 3, config: posts >= 2 ? applied : garageOnly }) };
   };
   await el._save((form) => {
     form.rooms.push({ id: "kitchen", name: "Kitchen" });
@@ -432,7 +438,9 @@ test("test_ignore_checkbox_round_trips_through_ignore_rooms", async () => {
       posted = JSON.parse(init.body);
       return { status: 200, json: async () => ({ config_version: 2 }) };
     }
-    return { status: 200, json: async () => ({}) };
+    // After the write the daemon serves the config with the room ignored.
+    return { status: 200, json: async () => ({
+      config_version: 2, config: { ignore_rooms: ["garage"] } }) };
   };
   box.checked = true;
   await el._onChange({ target: box });

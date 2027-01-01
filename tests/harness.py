@@ -93,6 +93,22 @@ class FlakyHA:
     def set_state(self, entity_id: str, state: str) -> None:
         self._states[entity_id] = state == "on"
 
+    def get_all_states(self) -> list[dict]:
+        self.get_states_calls += 1
+        if (self.stop_after_get_states is not None
+                and self.get_states_calls >= self.stop_after_get_states):
+            raise StopLoop()
+        if self.fail_get_states_next:
+            self.fail_get_states_next = False
+            self._fail()
+        if self.mode != "up":
+            self._fail()
+        return [
+            {"entity_id": entity_id,
+             "state": "on" if state else "off"}
+            for entity_id, state in self._states.items()
+        ]
+
     def get_states(self, entity_ids) -> dict[str, bool]:
         self.get_states_calls += 1
         if (self.stop_after_get_states is not None

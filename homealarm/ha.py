@@ -70,6 +70,10 @@ class HAClient:
     def base_url(self) -> str:
         return self._base_url
 
+    def get_all_states(self) -> list[dict]:
+        """Return every entity state as HA reports it on /api/states."""
+        return self._get_json(STATES_URL)
+
     def get_states(self, entity_ids: Iterable[str]) -> dict[str, bool]:
         """Return True/False per requested entity; unknown entities are False."""
         wanted = list(entity_ids)
@@ -137,6 +141,12 @@ class FakeHA:
 
     def set_state(self, entity_id: str, state: str) -> None:
         self._states[entity_id] = state == "on"
+
+    def get_all_states(self) -> list[dict]:
+        return [
+            {"entity_id": entity_id, "state": "on" if state else "off"}
+            for entity_id, state in self._states.items()
+        ]
 
     def get_states(self, entity_ids: Iterable[str]) -> dict[str, bool]:
         return {

@@ -7,6 +7,15 @@ homealarm.db
 .env
 .worktrees/
 
+# UI build artifacts and dependencies
+ui/dist/
+ui/node_modules/
+nul
+allstates.json
+hist.json
+histday.json
+pyprocs.txt
+
 # Local test/dev leftovers: scratch files and logs never belong in git
 .tmp_*
 *.log

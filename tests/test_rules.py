@@ -2,7 +2,7 @@ from datetime import datetime, timedelta
 
 from homealarm.config import Config, MultiPersonConfig, Rule, Sensor
 from homealarm.rules import RuleEngine, Trip
-from homealarm.state import Snapshot
+from homealarm.state import RoomEnv, Snapshot
 
 T0 = datetime(2026, 12, 29, 8, 0, 0)
 
@@ -112,6 +112,96 @@ def test_in_room_after_and_present_still():
     trips = engine.evaluate(living, T0 + timedelta(minutes=121))
     assert [t.rule for t in trips] == [living_rule]
     assert trips[0].level == "urgent"
+
+def test_temp_gt_trips_above_threshold_and_resolves_below():
+    rule = Rule(
+        room="kitchen",
+        condition="temp_gt",
+        time=None,
+        minutes=None,
+        degrees=28.0,
+        severity="urgent",
+    )
+    engine = RuleEngine(make_config([rule]))
+
+    # kitchen max temperature 29.5 is above 28 -> trips
+    hot = snapshot_in("kitchen", T0)
+    hot = Snapshot(
+        current_room="kitchen",
+        since=T0,
+        room_last_seen={},
+        occupied_rooms={"kitchen"},
+        target_counts={},
+        room_env={"kitchen": RoomEnv(temperature=29.5)},
+        avg_temperature=29.5,
+        avg_humidity=None,
+    )
+    trips = engine.evaluate(hot, T0)
+    assert len(trips) == 1
+    assert trips[0].rule is rule
+    assert trips[0].level == "urgent"
+
+    # exactly at the threshold does not trip (strictly greater)
+    at = Snapshot(
+        current_room="kitchen",
+        since=T0,
+        room_last_seen={},
+        occupied_rooms={"kitchen"},
+        target_counts={},
+        room_env={"kitchen": RoomEnv(temperature=28.0)},
+        avg_temperature=28.0,
+        avg_humidity=None,
+    )
+    assert engine.evaluate(at, T0) == []
+
+    # dropping below the threshold resolves silently
+    cool = Snapshot(
+        current_room="kitchen",
+        since=T0,
+        room_last_seen={},
+        occupied_rooms={"kitchen"},
+        target_counts={},
+        room_env={"kitchen": RoomEnv(temperature=26.0)},
+        avg_temperature=26.0,
+        avg_humidity=None,
+    )
+    assert engine.resolve(trips[0], cool, T0) is True
+
+
+def test_temp_gt_requires_a_reading():
+    rule = Rule(
+        room="kitchen",
+        condition="temp_gt",
+        time=None,
+        minutes=None,
+        degrees=28.0,
+        severity="urgent",
+    )
+    engine = RuleEngine(make_config([rule]))
+
+    # no reading at all: must not trip and must not break
+    empty = Snapshot(
+        current_room="kitchen",
+        since=T0,
+        room_last_seen={},
+        occupied_rooms={"kitchen"},
+        target_counts={},
+    )
+    assert engine.evaluate(empty, T0) == []
+
+    # room with no temperature sensor entry in room_env: must not trip
+    none = Snapshot(
+        current_room="kitchen",
+        since=T0,
+        room_last_seen={},
+        occupied_rooms={"kitchen"},
+        target_counts={},
+        room_env={"kitchen": RoomEnv()},
+        avg_temperature=None,
+        avg_humidity=None,
+    )
+    assert engine.evaluate(none, T0) == []
+
 
 def test_persistent_rule_fires_while_multiperson():
     persistent_rule = Rule(

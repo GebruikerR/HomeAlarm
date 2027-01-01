@@ -32,9 +32,9 @@ from urllib.parse import parse_qs, urlsplit
 
 from homealarm.config import Room, Rule, config_from_dict, dump_config
 
-_CONDITIONS = {"dwell_gt", "present_still_gt", "in_room_after"}
+_CONDITIONS = {"dwell_gt", "present_still_gt", "in_room_after", "temp_gt"}
 _RULE_FIELDS = {"condition", "time", "minutes", "severity", "enabled",
-                "persistent"}
+                "persistent", "degrees"}
 
 # The page the add-on's sidebar (HA ingress) opens: the full dashboard.
 # It loads the real Lovelace card files the daemon serves at /card/ and
@@ -125,7 +125,7 @@ class ApiServer(ThreadingHTTPServer):
     daemon_threads = True
 
     def __init__(self, host, port, token, store, config, tracker,
-                 config_path=None, ha=None, card_dir=None):
+                 config_path=None, ha=None, card_dir=None, ui_dir=None):
         super().__init__((host, port), _ApiHandler)
         self.token = token
         self.store = store
@@ -135,6 +135,8 @@ class ApiServer(ThreadingHTTPServer):
         self.ha = ha
         # directory served read-only at /card/ (the Lovelace card files)
         self.card_dir = Path(card_dir) if card_dir else None
+        # directory served read-only at / (if index.html exists) and for assets
+        self.ui_dir = Path(ui_dir) if ui_dir else None
         # discovered rooms (id -> Room); the daemon overwrites this on each
         # successful discovery refresh
         self.rooms: dict[str, Room] = {}
@@ -144,6 +146,20 @@ class ApiServer(ThreadingHTTPServer):
         # pushed by the daemon loop each iteration from the detector
         self.multi_person = False
         self.paused = False
+        # set by the daemon to re-adopt + re-resolve rooms the instant a
+        # POST /config swaps the config, so GET /config reflects the new
+        # ignore_rooms without waiting for the next poll's discovery refresh
+        self.on_config_swap = None
+
+    def _resolve_safe(self, suffix: str) -> Path | None:
+        """Return the safe, resolved path under ui_dir, or None if traversal attempted."""
+        if not self.ui_dir:
+            return None
+        candidate = self.ui_dir / suffix.lstrip("/")
+        resolved = candidate.resolve()
+        if str(resolved).startswith(str(self.ui_dir.resolve()) + os.sep):
+            return resolved
+        return None
 
     # --- responses served to the handler ---
 
@@ -183,6 +199,23 @@ class ApiServer(ThreadingHTTPServer):
                 if alarm.cleared_ts is None
             ],
             "config_version": self.store.config_version(),
+            "environment": (
+                {
+                    room: {
+                        "temperature": env.temperature,
+                        "humidity": env.humidity,
+                        "lux": env.lux,
+                    }
+                    for room, env in (snapshot.room_env.items()
+                                     if snapshot else {})
+                }
+                if snapshot
+                else {}
+            ),
+            "avg_temperature": (
+                snapshot.avg_temperature if snapshot else None
+            ),
+            "avg_humidity": snapshot.avg_humidity if snapshot else None,
         }
 
     def timeline(self, day: str) -> dict:
@@ -270,6 +303,8 @@ class ApiServer(ThreadingHTTPServer):
             return 400, {"error": str(error)}
         self.config = new_config
         self._persist_and_bump()
+        if self.on_config_swap is not None:
+            self.on_config_swap(self.config)
         return 200, {"config_version": self.store.config_version()}
 
     def _persist_and_bump(self) -> None:
@@ -308,9 +343,15 @@ def _apply_fields(rule: Rule, fields: dict, levels: list[str]) -> None:
         minutes is None or minutes <= 0
     ):
         raise ValueError("dwell rules need a positive minutes threshold")
+    degrees = fields.get("degrees", rule.degrees)
+    if condition == "temp_gt" and (
+        degrees is None or float(degrees) <= 0
+    ):
+        raise ValueError("temp_gt rules need a positive degrees threshold")
     rule.condition = condition
     rule.time = time
     rule.minutes = minutes
+    rule.degrees = float(degrees) if condition == "temp_gt" else None
     rule.severity = severity
     if "enabled" in fields:
         rule.enabled = bool(fields["enabled"])
@@ -336,9 +377,18 @@ class _ApiHandler(BaseHTTPRequestHandler):
         elif path.startswith("/card/"):
             self._serve_card(path[len("/card/"):])
         elif path == "/":
+            if self.server.ui_dir and (self.server.ui_dir / "index.html").is_file():
+                self._serve_ui_index()
+            else:
+                self._serve_index()
+        elif path == "/classic":
             self._serve_index()
-        else:
-            self._json(404, {"error": "not found"})
+        elif self.server.ui_dir and not path.startswith("/card/"):
+            file_path = self.server._resolve_safe(path)
+            if file_path and file_path.is_file():
+                self._serve_ui_file(file_path)
+            else:
+                self._json(404, {"error": "not found"})
 
     def do_POST(self):
         path = urlsplit(self.path).path
@@ -390,6 +440,40 @@ class _ApiHandler(BaseHTTPRequestHandler):
                  else "application/octet-stream")
         self.send_response(200)
         self.send_header("Content-Type", ctype)
+        # Card files are edited in the working tree during development; the
+        # browser must not keep a stale copy of the ES modules between loads.
+        self.send_header("Cache-Control", "no-cache")
+        self.send_header("Content-Length", str(len(data)))
+        self._cors_headers()
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _serve_ui_index(self) -> None:
+        index_file = self.server.ui_dir / "index.html"
+        data = index_file.read_text(encoding="utf-8").replace(
+            "__API_TOKEN__", self.server.token
+        ).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self._cors_headers()
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _serve_ui_file(self, file_path: Path) -> None:
+        data = file_path.read_bytes()
+        suffix = file_path.suffix.lower()
+        content_types = {
+            ".js": "application/javascript",
+            ".css": "text/css",
+            ".html": "text/html; charset=utf-8",
+            ".svg": "image/svg+xml",
+            ".png": "image/png",
+            ".woff2": "font/woff2",
+        }
+        ctype = content_types.get(suffix, "application/octet-stream")
+        self.send_response(200)
+        self.send_header("Content-Type", ctype)
         self.send_header("Content-Length", str(len(data)))
         self._cors_headers()
         self.end_headers()
@@ -426,11 +510,11 @@ class _ApiHandler(BaseHTTPRequestHandler):
 
 
 def serve(api_host, api_port, token, store, config, tracker, *,
-          config_path=None, ha=None, card_dir=None) -> ApiServer:
+          config_path=None, ha=None, card_dir=None, ui_dir=None) -> ApiServer:
     """Start the API on (api_host, api_port) in a daemon thread; return it."""
     server = ApiServer(
         api_host, api_port, token, store, config, tracker,
-        config_path=config_path, ha=ha, card_dir=card_dir,
+        config_path=config_path, ha=ha, card_dir=card_dir, ui_dir=ui_dir,
     )
     thread = threading.Thread(
         target=server.serve_forever, name="homealarm-api", daemon=True

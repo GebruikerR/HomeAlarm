@@ -55,6 +55,21 @@ def in_room_after(
     return (now.hour, now.minute) >= (hour, minute)
 
 
+def temp_gt(
+    degrees: float, snapshot: Snapshot, room: str
+) -> bool:
+    """True when `room`'s highest temperature exceeds `degrees`.
+
+    None-safe: a room with no temperature reading does not trip.
+    """
+    env = snapshot.room_env.get(room)
+    return (
+        env is not None
+        and env.temperature is not None
+        and env.temperature > degrees
+    )
+
+
 class RuleEngine:
     def __init__(self, config: Config):
         self._config = config
@@ -90,4 +105,6 @@ class RuleEngine:
             return present_still_gt(rule.minutes, snapshot, now, rule.room)
         if rule.condition == "in_room_after":
             return in_room_after(rule.time, snapshot, now, rule.room)
+        if rule.condition == "temp_gt":
+            return temp_gt(rule.degrees, snapshot, rule.room)
         raise ValueError(f"unknown rule condition {rule.condition!r}")
