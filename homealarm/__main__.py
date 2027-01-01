@@ -56,7 +56,7 @@ from homealarm.ha import DEFAULT_HA_CANDIDATES, HAClient, resolve_base_url
 from homealarm.multiperson import MultiPersonDetector
 from homealarm.notify import Notifier, build_notifiers
 from homealarm.rules import RuleEngine, Trip
-from homealarm.state import PresenceTracker
+from homealarm.state import Environment, PresenceTracker, derive_environment
 from homealarm.store import Store
 
 log = logging.getLogger("homealarm")
@@ -82,7 +82,7 @@ class _OpenAlarm:
 def _trip_key(trip: Trip) -> tuple:
     """Stable fire-once identity for a trip: room plus rule definition."""
     rule = trip.rule
-    return (trip.room, rule.condition, rule.time, rule.minutes)
+    return (trip.room, rule.condition, rule.time, rule.minutes, rule.degrees)
 
 
 def _trip_text(trip: Trip) -> str:
@@ -91,8 +91,10 @@ def _trip_text(trip: Trip) -> str:
         detail = f"in room after {rule.time}"
     elif rule.condition == "dwell_gt":
         detail = f"present longer than {rule.minutes} minutes"
-    else:
+    elif rule.condition == "present_still_gt":
         detail = f"still present longer than {rule.minutes} minutes"
+    else:
+        detail = f"hotter than {rule.degrees:g}°"
     return f"homealarm: {trip.room} {detail} ({trip.level})"
 
 
@@ -160,10 +162,19 @@ class AlarmDaemon:
         if now >= self._next_discovery:
             self._refresh_discovery()
             self._next_discovery = now + timedelta(seconds=DISCOVERY_INTERVAL)
-        states = self.ha.get_states(
-            [sensor.entity_id for sensor in self.config.sensors]
-        )
-        snapshot = self.tracker.update(states, now)
+        raw = self.ha.get_all_states()
+        # presence booleans for the configured sensor ids, derived from the
+        # single full-state fetch instead of a second round trip
+        states = {
+            sensor.entity_id: any(
+                item.get("entity_id") == sensor.entity_id
+                and str(item.get("state")).lower() == "on"
+                for item in raw
+            )
+            for sensor in self.config.sensors
+        }
+        env = derive_environment(raw, self.sensor_room)
+        snapshot = self.tracker.update(states, now, environment=env)
         multi_person = self.detector.update(snapshot, now)
         trips = self.engine.evaluate(snapshot, now)
         self._record_room_changes(snapshot, ts)

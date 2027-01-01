@@ -16,6 +16,7 @@ import yaml
 _WHEN_AFTER = re.compile(r"^after (\d{2}:\d{2})$")
 _WHEN_LONGER = re.compile(r"^longer than (\d+)m$")
 _WHEN_STILL = re.compile(r"^still for longer than (\d+)m$")
+_WHEN_HOTTER = re.compile(r"^hotter than (\d+(?:\.\d+)?)°?$")
 _MINUTES = re.compile(r"^(\d+)m$")
 
 
@@ -35,12 +36,13 @@ class Sensor:
 @dataclass
 class Rule:
     room: str
-    condition: str  # one of dwell_gt, present_still_gt, in_room_after
+    condition: str  # one of dwell_gt, present_still_gt, in_room_after, temp_gt
     time: str | None  # "HH:MM" for in_room_after
     minutes: int | None  # threshold for dwell_gt / present_still_gt
     severity: str
     enabled: bool = True
     persistent: bool = False
+    degrees: float | None = None  # threshold for temp_gt
 
 
 @dataclass
@@ -66,14 +68,16 @@ class Config:
     ignore_rooms: list[str] = field(default_factory=list)
 
 
-def _parse_when(when: str) -> tuple[str, str | None, int | None]:
-    """Map a friendly `when:` string to (condition, time, minutes)."""
+def _parse_when(when: str) -> tuple[str, str | None, int | None, float | None]:
+    """Map a friendly `when:` string to (condition, time, minutes, degrees)."""
     if m := _WHEN_AFTER.match(when):
-        return "in_room_after", m.group(1), None
+        return "in_room_after", m.group(1), None, None
     if m := _WHEN_LONGER.match(when):
-        return "dwell_gt", None, int(m.group(1))
+        return "dwell_gt", None, int(m.group(1)), None
     if m := _WHEN_STILL.match(when):
-        return "present_still_gt", None, int(m.group(1))
+        return "present_still_gt", None, int(m.group(1)), None
+    if m := _WHEN_HOTTER.match(when):
+        return "temp_gt", None, None, float(m.group(1))
     raise ValueError(f"unrecognized rule 'when' value: {when!r}")
 
 
@@ -111,7 +115,7 @@ def config_from_dict(raw: dict) -> Config:
 
     rules = []
     for entry in raw.get("rules") or []:
-        condition, time, minutes = _parse_when(entry["when"])
+        condition, time, minutes, degrees = _parse_when(entry["when"])
         severity = entry["level"]
         if severity not in levels:
             raise ValueError(
@@ -123,6 +127,7 @@ def config_from_dict(raw: dict) -> Config:
                 condition=condition,
                 time=time,
                 minutes=minutes,
+                degrees=degrees,
                 severity=severity,
                 enabled=bool(entry.get("enabled", True)),
                 persistent=bool(entry.get("persistent", False)),
@@ -204,4 +209,6 @@ def _when_string(rule: Rule) -> str:
         return f"longer than {rule.minutes}m"
     if rule.condition == "present_still_gt":
         return f"still for longer than {rule.minutes}m"
+    if rule.condition == "temp_gt":
+        return f"hotter than {rule.degrees:g}°"
     raise ValueError(f"unknown rule condition {rule.condition!r}")

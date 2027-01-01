@@ -117,6 +117,30 @@ def test_ignore_rooms_defaults_empty():
     assert cfg.ignore_rooms == []
 
 
+def test_parse_hotter_than_degrees():
+    # ``when: hotter than 28°`` parses to temp_gt with degrees 28.0
+    cfg = config_from_dict({
+        "levels": ["normal", "urgent"],
+        "rules": [{"room": "kitchen", "when": "hotter than 28°",
+                   "level": "urgent"}],
+    })
+    rule = cfg.rules[0]
+    assert rule.condition == "temp_gt"
+    assert rule.degrees == 28.0
+    assert rule.minutes is None
+    # round-trip through dump emits the same string
+    dumped = dump_config(cfg)
+    assert dumped["rules"][0]["when"] == "hotter than 28°"
+    # ``hotter than 28.5`` keeps 28.5 and is not rounded to 28
+    cfg2 = config_from_dict({
+        "levels": ["normal", "urgent"],
+        "rules": [{"room": "kitchen", "when": "hotter than 28.5",
+                   "level": "urgent"}],
+    })
+    assert cfg2.rules[0].degrees == 28.5
+    assert dump_config(cfg2)["rules"][0]["when"] == "hotter than 28.5°"
+
+
 def test_sensor_with_legacy_room_key_still_loads(tmp_path):
     # a config still carrying the legacy per-sensor `room:` key loads fine;
     # the key is ignored (rooms are discovered from HA)

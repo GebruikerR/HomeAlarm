@@ -32,9 +32,9 @@ from urllib.parse import parse_qs, urlsplit
 
 from homealarm.config import Room, Rule, config_from_dict, dump_config
 
-_CONDITIONS = {"dwell_gt", "present_still_gt", "in_room_after"}
+_CONDITIONS = {"dwell_gt", "present_still_gt", "in_room_after", "temp_gt"}
 _RULE_FIELDS = {"condition", "time", "minutes", "severity", "enabled",
-                "persistent"}
+                "persistent", "degrees"}
 
 # The page the add-on's sidebar (HA ingress) opens: the full dashboard.
 # It loads the real Lovelace card files the daemon serves at /card/ and
@@ -199,6 +199,23 @@ class ApiServer(ThreadingHTTPServer):
                 if alarm.cleared_ts is None
             ],
             "config_version": self.store.config_version(),
+            "environment": (
+                {
+                    room: {
+                        "temperature": env.temperature,
+                        "humidity": env.humidity,
+                        "lux": env.lux,
+                    }
+                    for room, env in (snapshot.room_env.items()
+                                     if snapshot else {})
+                }
+                if snapshot
+                else {}
+            ),
+            "avg_temperature": (
+                snapshot.avg_temperature if snapshot else None
+            ),
+            "avg_humidity": snapshot.avg_humidity if snapshot else None,
         }
 
     def timeline(self, day: str) -> dict:
@@ -326,9 +343,15 @@ def _apply_fields(rule: Rule, fields: dict, levels: list[str]) -> None:
         minutes is None or minutes <= 0
     ):
         raise ValueError("dwell rules need a positive minutes threshold")
+    degrees = fields.get("degrees", rule.degrees)
+    if condition == "temp_gt" and (
+        degrees is None or float(degrees) <= 0
+    ):
+        raise ValueError("temp_gt rules need a positive degrees threshold")
     rule.condition = condition
     rule.time = time
     rule.minutes = minutes
+    rule.degrees = float(degrees) if condition == "temp_gt" else None
     rule.severity = severity
     if "enabled" in fields:
         rule.enabled = bool(fields["enabled"])
