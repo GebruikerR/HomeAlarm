@@ -2,7 +2,7 @@
 
 Date: 2027-01-01
 Branch: `feat/ha-emulator` (off `main`)
-Status: approved approach (A), awaiting builder check
+Status: approved approach (A); builder check passed 2027-01-01, no open questions
 
 ## Intent and why
 
