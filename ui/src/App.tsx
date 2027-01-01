@@ -1,33 +1,6 @@
-import { useEffect, useRef } from "react";
-
 import { Dashboard } from "./components/Dashboard";
+import { Settings } from "./components/Settings";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "./components/ui/tabs";
-
-const TOKEN = (window as unknown as { __HOMEALARM_TOKEN__?: string })
-  .__HOMEALARM_TOKEN__;
-
-/**
- * Transition mount of the legacy Lovelace config editor (card/config-editor.js,
- * served by the daemon at /card/), configured exactly like the old
- * INDEX_HTML page does. Replaced by the React editor in phase 2.
- */
-function LegacyConfigEditor() {
-  const host = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = document.createElement(
-      "homealarm-config"
-    ) as HTMLElement & { setConfig: (cfg: { token: string; api_base: string }) => void };
-    el.setConfig({
-      token: TOKEN || "",
-      api_base: location.pathname.replace(/\/+$/, ""),
-    });
-    host.current?.appendChild(el);
-    return () => el.remove();
-  }, []);
-
-  return <div ref={host} />;
-}
 
 export default function App() {
   return (
@@ -43,7 +16,7 @@ export default function App() {
             <Dashboard />
           </TabsContent>
           <TabsContent value="settings" id="pane-settings">
-            <LegacyConfigEditor />
+            <Settings />
           </TabsContent>
         </Tabs>
       </div>
